@@ -378,6 +378,147 @@ Weather CLI | Go, Cobra
         self.assertEqual(profile.projects[0].source_pages, [2])
         self.assertEqual(profile.field_pages["projects"], [2])
 
+    def test_skills_ignore_prose_and_negated_skills(self) -> None:
+        parsed = _make_parsed_resume(
+            [
+                "SKILLS\n"
+                "Python, SQL, but no Jenkins\n"
+                "- Familiar with Pandas and NumPy\n"
+                "Docker | Docker | docker\n"
+            ]
+        )
+
+        profile = extract_candidate_info(parsed)
+
+        self.assertEqual(
+            profile.technical_skills,
+            ["Python", "SQL", "Docker"],
+        )
+
+    def test_skills_preserve_case_variations_only_as_duplicate(self) -> None:
+        parsed = _make_parsed_resume(
+            [
+                "TECHNICAL SKILLS\n"
+                "Python, python, PYTHON\n"
+                "Machine Learning, machine learning\n"
+            ]
+        )
+
+        profile = extract_candidate_info(parsed)
+
+        self.assertEqual(
+            profile.technical_skills,
+            ["Python", "Machine Learning"],
+        )
+
+    def test_project_description_after_dash_is_not_a_technology(self) -> None:
+        parsed = _make_parsed_resume(
+            [
+                "PROJECTS\n"
+                "Data Warehouse — Automated reporting for enterprise clients\n"
+                "- Consolidated daily KPI exports.\n"
+            ]
+        )
+
+        profile = extract_candidate_info(parsed)
+
+        self.assertEqual(len(profile.projects), 1)
+        self.assertEqual(profile.projects[0].name, "Data Warehouse")
+        self.assertEqual(profile.projects[0].technologies, [])
+
+    def test_project_plain_text_continuation_remains_in_one_description(self) -> None:
+        parsed = _make_parsed_resume(
+            [
+                "PROJECTS\n"
+                "Event Ingestion Pipeline\n"
+                "Built a Kafka-based ingestion pipeline.\n"
+                "It processes ten million events per day.\n"
+            ]
+        )
+
+        profile = extract_candidate_info(parsed)
+
+        self.assertEqual(len(profile.projects), 1)
+        self.assertEqual(profile.projects[0].name, "Event Ingestion Pipeline")
+        self.assertEqual(
+            profile.projects[0].description,
+            [
+                "Built a Kafka-based ingestion pipeline.",
+                "It processes ten million events per day.",
+            ],
+        )
+
+    def test_project_blank_lines_mixed_bullets_and_metadata(self) -> None:
+        parsed = _make_parsed_resume(
+            [
+                "PROJECTS\n"
+                "Resume Builder\n"
+                "Tech Stack: Python, React\n"
+                "- Parsed and structured PDF resumes.\n"
+                "Repo: https://github.com/example/resume-builder\n"
+                "\n"
+                "Weather CLI | Go, Cobra\n"
+                "• Rendered 7-day terminal forecasts.\n"
+                "Demo: https://example.com/weather-cli\n"
+            ]
+        )
+
+        profile = extract_candidate_info(parsed)
+
+        self.assertEqual(len(profile.projects), 2)
+        self.assertEqual(profile.projects[0].name, "Resume Builder")
+        self.assertEqual(profile.projects[0].technologies, ["Python", "React"])
+        self.assertEqual(
+            profile.projects[0].url,
+            "https://github.com/example/resume-builder",
+        )
+        self.assertEqual(
+            profile.projects[0].description,
+            ["Parsed and structured PDF resumes."],
+        )
+        self.assertEqual(profile.projects[1].name, "Weather CLI")
+        self.assertEqual(profile.projects[1].technologies, ["Go", "Cobra"])
+        self.assertEqual(
+            profile.projects[1].description,
+            ["Rendered 7-day terminal forecasts."],
+        )
+        self.assertEqual(profile.projects[1].url, "https://example.com/weather-cli")
+
+    def test_multiple_projects_without_numbering_or_blank_lines(self) -> None:
+        parsed = _make_parsed_resume(
+            [
+                "PROJECTS\n"
+                "Task Queue | Python, Redis\n"
+                "- Processed asynchronous jobs with retries.\n"
+                "Weather CLI | Go, Cobra\n"
+                "- Rendered 7-day forecasts in terminal tables.\n"
+            ]
+        )
+
+        profile = extract_candidate_info(parsed)
+
+        self.assertEqual(len(profile.projects), 2)
+        self.assertEqual(profile.projects[0].name, "Task Queue")
+        self.assertEqual(profile.projects[0].technologies, ["Python", "Redis"])
+        self.assertEqual(profile.projects[1].name, "Weather CLI")
+        self.assertEqual(profile.projects[1].technologies, ["Go", "Cobra"])
+
+    def test_slash_separated_and_nested_skill_names(self) -> None:
+        parsed = _make_parsed_resume(
+            [
+                "SKILLS\n"
+                "Languages: CI/CD, REST/GraphQL, Go\n"
+                "Cloud: AWS (EC2, S3), Docker/Kubernetes\n"
+            ]
+        )
+
+        profile = extract_candidate_info(parsed)
+
+        self.assertEqual(
+            profile.technical_skills,
+            ["CI/CD", "REST/GraphQL", "Go", "AWS (EC2, S3)", "Docker/Kubernetes"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -381,15 +381,33 @@ def _extract_name(header_lines: list[PageLine]) -> tuple[str | None, list[int]]:
 
 
 def _split_skill_tokens(text: str) -> list[str]:
-    """Split a skill line on common delimiters while preserving compound names."""
-    # Split on commas, pipes, semicolons, bullet glyphs, middots, or spaced slashes.
-    parts = re.split(r"\s*(?:[,;|•●▪◦·]|(?<=\s)/(?=\s))\s*", text)
-    return [part.strip(" \t.,;") for part in parts if part.strip(" \t.,;")]
+    """Split a skill line while preserving nested names and slash compounds."""
+    parts: list[str] = []
+    start = 0
+    depth = 0
+
+    for index, char in enumerate(text):
+        if char in "([":
+            depth += 1
+        elif char in ")]" and depth:
+            depth -= 1
+        elif depth == 0 and char in ",;|•●▪◦·":
+            parts.append(text[start:index].strip(" \t.,;"))
+            start = index + 1
+
+    parts.append(text[start:].strip(" \t.,;"))
+    return [part for part in parts if part]
 
 
 def _extract_skills(lines: list[PageLine]) -> tuple[list[str], list[int]]:
     raw_skills: list[str] = []
     source_lines: list[PageLine] = []
+    descriptive_prefix_re = re.compile(
+        r"^\s*(?:familiar|experienced|proficient|knowledge|working|worked|"
+        r"with|using|built|designed|developed|responsible|including)\b",
+        re.IGNORECASE,
+    )
+    negation_re = re.compile(r"\b(?:no|not|without|except)\b", re.IGNORECASE)
 
     for page_num, line in lines:
         if not line:
@@ -403,7 +421,17 @@ def _extract_skills(lines: list[PageLine]) -> tuple[list[str], list[int]]:
             content = after_colon.strip()
             if not content:
                 continue
-        tokens = _split_skill_tokens(content)
+        line_tokens: list[str] = []
+        for token in _split_skill_tokens(content):
+            cleaned = token.strip(" \t.,;")
+            if not cleaned:
+                continue
+            if negation_re.search(cleaned) or descriptive_prefix_re.match(cleaned):
+                continue
+            if len(cleaned.split()) > 5 or re.search(r"[.!?]$", cleaned):
+                continue
+            line_tokens.append(cleaned)
+        tokens = line_tokens
         if tokens:
             raw_skills.extend(tokens)
             source_lines.append((page_num, content))
@@ -681,6 +709,31 @@ def _is_project_metadata_line(line: str) -> bool:
     return url_match is not None
 
 
+def _project_header_has_technology(line: str) -> bool:
+    """Return True only when a project header contains a clear tech signal."""
+    if "|" in line or _TRAILING_BRACKET_RE.match(line) or _TECH_META_RE.match(line):
+        return True
+
+    dash_match = re.match(r"^(.+?)\s+[–—]\s*(.+)$", line)
+    if not dash_match:
+        return False
+
+    remainder = dash_match.group(2).strip()
+    if "," in remainder:
+        return True
+
+    if len(remainder.split()) <= 3:
+        descriptive_words = re.search(
+            r"\b(?:automated|built|for|from|designed|developed|implemented|"
+            r"processed|provides|using|with)\b",
+            remainder,
+            re.IGNORECASE,
+        )
+        return descriptive_words is None
+
+    return False
+
+
 def _segment_project_blocks(lines: list[PageLine]) -> list[list[PageLine]]:
     """Segment project lines into distinct project entries."""
     blocks: list[list[PageLine]] = []
@@ -689,7 +742,7 @@ def _segment_project_blocks(lines: list[PageLine]) -> list[list[PageLine]]:
     header_has_tech_sep = False
     saw_blank = False
 
-    for page_num, line in lines:
+    for position, (page_num, line) in enumerate(lines):
         if not line:
             saw_blank = bool(current)
             continue
@@ -697,16 +750,32 @@ def _segment_project_blocks(lines: list[PageLine]) -> list[list[PageLine]]:
         is_bullet = _is_bullet(line)
         is_meta = _is_project_metadata_line(line)
         is_numbered = bool(_NUMBERED_PREFIX_RE.match(line))
-        has_tech_sep = bool(_ENTRY_SEP_RE.search(line) or _TRAILING_BRACKET_RE.match(line))
+        has_tech_sep = _project_header_has_technology(line)
+        has_clear_tech_header = has_tech_sep
+
+        short_plain_header = (
+            not is_bullet
+            and not is_meta
+            and not is_numbered
+            and len(line.split()) <= 8
+            and not re.search(r"\b(?:built|implemented|processed|designed|developed)\b", line, re.I)
+        )
+        if short_plain_header:
+            for _, next_line in lines[position + 1:position + 4]:
+                if not next_line:
+                    continue
+                if _TECH_META_RE.match(next_line) or _URL_META_RE.match(next_line):
+                    has_clear_tech_header = True
+                break
 
         starts_new = (
             bool(current)
             and not is_bullet
             and not is_meta
             and (
-                has_body
-                or saw_blank
-                or is_numbered
+                is_numbered
+                or (saw_blank and has_clear_tech_header)
+                or (has_body and has_clear_tech_header)
                 or (header_has_tech_sep and has_tech_sep)
             )
         )
@@ -745,8 +814,17 @@ def _parse_project_header(line: str) -> tuple[str | None, list[str], str | None]
     _, cleaned = _extract_date(cleaned)
 
     technologies: list[str] = []
-    if _ENTRY_SEP_RE.search(cleaned):
-        segments = [seg.strip() for seg in _ENTRY_SEP_RE.split(cleaned) if seg.strip()]
+    dash_match = re.match(r"^(.+?)\s+[–—]\s*(.+)$", cleaned)
+    if dash_match:
+        name = dash_match.group(1).strip(" \t–—- ")
+        if _project_header_has_technology(cleaned):
+            remainder = dash_match.group(2).strip()
+            technologies.extend(_split_skill_tokens(remainder))
+            return name or None, _dedupe_preserve_order(technologies), url
+        return (name or None), [], url
+
+    if "|" in cleaned:
+        segments = [seg.strip() for seg in cleaned.split("|") if seg.strip()]
         name = segments[0] if segments else None
         for seg in segments[1:]:
             meta_match = _TECH_META_RE.match(seg)
@@ -772,6 +850,12 @@ def _extract_projects(lines: list[PageLine]) -> tuple[list[ProjectEntry], list[i
         first_text, _ = _strip_bullet(block[0][1])
         name, technologies, url = _parse_project_header(first_text)
         description: list[str] = []
+
+        dash_description_match = re.match(r"^(.+?)\s+[–—]\s*(.+)$", first_text)
+        if dash_description_match:
+            description_text = dash_description_match.group(2).strip(" \t–—- ")
+            if description_text:
+                description.append(description_text)
 
         for _, line in block[1:]:
             content, was_bullet = _strip_bullet(line)
