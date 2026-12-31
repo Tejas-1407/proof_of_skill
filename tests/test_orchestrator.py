@@ -167,6 +167,11 @@ class TestCareerOrchestrator(unittest.TestCase):
 
         # Ensure PII and private filesystem paths are omitted from system context.
         sys_prompt = sent.system_instruction or ""
+        self.assertIn("do not repeat the full skill breakdown", sys_prompt)
+        self.assertIn("Mention candidate projects only when relevant", sys_prompt)
+        self.assertIn("brief natural greeting", sys_prompt)
+        self.assertIn("relevant verified examples conversationally", sys_prompt)
+        self.assertIn("Do not reveal internal state, JSON", sys_prompt)
         for secret in (
             "maya.lin@example.com",
             "+1-555-0199",
@@ -364,7 +369,7 @@ class TestCareerOrchestrator(unittest.TestCase):
         provider = MockLLMProvider([_mock_text("   ")])
         orch = CareerOrchestrator(provider, self.registry)
 
-        response = orch.run_turn("Explain my match.", self.state)
+        response = orch.run_turn("Explain my Python match.", self.state)
 
         self.assertFalse(response.used_llm)
         self.assertEqual(response.provider, "mock")
@@ -386,10 +391,18 @@ class TestCareerOrchestrator(unittest.TestCase):
         )
         self.registry.execute("match_skills", {}, self.state)
 
-        provider = _FailingProvider(LLMAPIError("Rate limited", status_code=429, is_transient=True))
+        provider_error_detail = "SENSITIVE_EXCEPTION_DETAIL"
+        provider_error = LLMAPIError(
+            provider_error_detail,
+            status_code=429,
+            is_transient=True,
+        )
+        provider_error.__cause__ = RuntimeError(provider_error_detail)
+        provider = _FailingProvider(provider_error)
         orch = CareerOrchestrator(provider, self.registry)
 
-        response = orch.run_turn("How do I match?", self.state)
+        with self.assertLogs("src.agents.orchestrator", level="WARNING") as captured:
+            response = orch.run_turn("How do I match Python?", self.state)
 
         self.assertFalse(response.used_llm)
         self.assertIsNone(response.provider)
@@ -398,6 +411,12 @@ class TestCareerOrchestrator(unittest.TestCase):
         self.assertIn("not hiring probability", response.answer.casefold())
         self.assertTrue(response.citations)
         self.assertIn("LLMAPIError", " ".join(response.warnings))
+        log_output = "\n".join(captured.output)
+        self.assertIn("exception_type=LLMAPIError", log_output)
+        self.assertIn("cause_type=RuntimeError", log_output)
+        self.assertIn("status_code=429", log_output)
+        self.assertIn("transient=True", log_output)
+        self.assertNotIn(provider_error_detail, log_output)
 
     def test_mid_turn_provider_error_after_tool_execution_keeps_valid_history(self) -> None:
         self.state.set_candidate(_sample_candidate())
@@ -412,7 +431,7 @@ class TestCareerOrchestrator(unittest.TestCase):
         provider = MockLLMProvider([_mock_calls([("c1", "match_skills", {})])])
         orch = CareerOrchestrator(provider, self.registry)
 
-        response = orch.run_turn("Match me.", self.state)
+        response = orch.run_turn("Match me on Python.", self.state)
 
         self.assertFalse(response.used_llm)
         self.assertTrue(self.state.is_match_current)
@@ -422,6 +441,67 @@ class TestCareerOrchestrator(unittest.TestCase):
         self.assertEqual([m.role for m in self.state.messages], ["user", "assistant", "tool", "assistant"])
         contents, _ = _build_contents_and_system_instruction(self.state.messages, "sys")
         self.assertTrue(contents)
+
+    def test_citations_only_include_relevant_skills_and_deduplicate_shared_excerpt(self) -> None:
+        self.state.set_candidate(
+            CandidateProfile(
+                technical_skills=["Python"],
+                projects=[
+                    ProjectEntry(
+                        name="OCEAS — Online Code Evaluation and Assessment System",
+                        technologies=["Python", "Django"],
+                        description=["Built an assessment service using Python and FastAPI."],
+                        raw_text="OCEAS",
+                        source_pages=[2],
+                    ),
+                    ProjectEntry(
+                        name="Ad Engagement Analysis",
+                        technologies=["Pandas"],
+                        description=["Analyzed campaign results with Pandas."],
+                        raw_text="Ad Engagement Analysis",
+                        source_pages=[3],
+                    ),
+                ],
+            )
+        )
+        self.state.set_job(
+            JobDescription(
+                mandatory_skills=["Python", "FastAPI", "Django", "Pandas"],
+                raw_text="",
+            )
+        )
+        self.registry.execute("match_skills", {}, self.state)
+        provider = MockLLMProvider(
+            [_mock_text("OCEAS includes Python and FastAPI in the assessment service.")]
+        )
+        response = CareerOrchestrator(provider, self.registry).run_turn(
+            "What evidence supports Python and FastAPI in OCEAS?",
+            self.state,
+        )
+
+        self.assertEqual(
+            {
+                (citation.source, citation.project_name, citation.text)
+                for citation in response.citations
+            },
+            {
+                ("technical_skills", None, "Python"),
+                (
+                    "project_technology",
+                    "OCEAS — Online Code Evaluation and Assessment System",
+                    "Python",
+                ),
+                (
+                    "project_description",
+                    "OCEAS — Online Code Evaluation and Assessment System",
+                    "Built an assessment service using Python and FastAPI.",
+                ),
+            },
+        )
+        self.assertEqual(
+            sum(citation.source == "project_description" for citation in response.citations),
+            1,
+        )
 
     def test_stale_match_is_never_cited_in_prompt_or_fallback(self) -> None:
         self.state.set_candidate(_sample_candidate())

@@ -14,6 +14,7 @@ from streamlit.testing.v1 import AppTest
 
 from app_pages.assistant_context import _request_preview
 from app_pages.state import (
+    ASSISTANT_CITATIONS_KEY,
     ASSISTANT_CONSENT_KEY,
     ASSISTANT_CONSENT_WIDGET_KEY,
     ASSISTANT_QUESTION_DRAFT_KEY,
@@ -184,14 +185,66 @@ class TestMultipageApplication(unittest.TestCase):
         app = self._app()
 
         self.assertEqual(app.exception, [])
+        self.assertEqual(len(app.metric), 0)
+        self.assertEqual(len(app.echarts_chart), 0)
+        self.assertTrue(any("Ready when you are" in item.value for item in app.info))
+        self.assertEqual(len(app.toggle), 1)
+
+    def test_dashboard_shows_compact_insights_after_analysis(self) -> None:
+        app = self._app()
+        app.file_uploader[0].set_value(
+            (
+                "maya.pdf",
+                _resume_pdf("Maya Lin\nSKILLS\nPython\n"),
+                "application/pdf",
+            )
+        ).run()
+        app.text_area[0].set_value(
+            "Backend Engineer\nRequirements\n- Python, Kubernetes, FastAPI\n"
+        ).run()
+
+        self.assertEqual(app.exception, [])
         self.assertEqual(len(app.metric), 4)
         self.assertEqual(len(app.echarts_chart), 1)
         self.assertIn("mandatory and preferred", app.echarts_chart[0].alt)
-        self.assertGreaterEqual(
-            sum("badge[" in item.value for item in app.markdown),
-            3,
+        self.assertTrue(
+            any(
+                page_link.label == "Explore skill evidence"
+                for page_link in app.page_link
+            )
         )
-        self.assertTrue(any("Analysis needed" in item.value for item in app.info))
+        self.assertTrue(
+            any(
+                page_link.label == "Open preparation roadmap"
+                for page_link in app.page_link
+            )
+        )
+
+    def test_sidebar_context_and_journey_highlight(self) -> None:
+        app = self._app()
+        self.assertTrue(
+            any("Resume: Not loaded" in item.value for item in app.caption)
+        )
+        self.assertTrue(
+            any("Match: Not available" in item.value for item in app.caption)
+        )
+        self.assertTrue(
+            any("**Resume** → Job → Evidence → Prepare" in item.value for item in app.markdown)
+        )
+
+        app.session_state[AGENT_STATE_KEY] = _matched_state()
+        app.switch_page("app_pages/job_analysis.py").run()
+        self.assertTrue(any("Resume: Loaded" in item.value for item in app.caption))
+        self.assertTrue(any("Match: Current" in item.value for item in app.caption))
+        self.assertTrue(
+            any("Resume → **Job** → Evidence → Prepare" in item.value for item in app.markdown)
+        )
+        self.assertTrue(any(item.value == "Backend Engineer" for item in app.subheader))
+
+        app.switch_page("app_pages/assistant.py").run()
+        self.assertTrue(
+            any("Resume → Job → Evidence → **Prepare**" in item.value for item in app.markdown)
+        )
 
     def test_dashboard_inputs_persist_invalidate_match_and_revoke_consent(self) -> None:
         app = self._app()
@@ -244,6 +297,8 @@ class TestMultipageApplication(unittest.TestCase):
             "Backend Engineer\nRequirements\n- SQL\n",
         )
         app.switch_page("app_pages/dashboard.py").run()
+        self.assertEqual(app.toggle[0].value, False)
+        app.toggle[0].set_value(True).run()
         self.assertEqual(
             app.text_area[0].value,
             "Backend Engineer\nRequirements\n- SQL\n",
@@ -268,7 +323,7 @@ class TestMultipageApplication(unittest.TestCase):
         self.assertTrue(app.session_state[AGENT_STATE_KEY].is_match_current)
         app.session_state[ASSISTANT_CONSENT_KEY] = True
 
-        app.button[0].click().run()
+        app.button(key="remove_resume").click().run()
 
         state = app.session_state[AGENT_STATE_KEY]
         self.assertIsNone(state.candidate)
@@ -288,6 +343,9 @@ class TestMultipageApplication(unittest.TestCase):
 
         state = app.session_state[AGENT_STATE_KEY]
         self.assertTrue(state.is_match_current)
+        self.assertEqual(len(app.metric), 4)
+        self.assertTrue(any("Resume: Loaded" in item.value for item in app.caption))
+        self.assertTrue(any("Match: Current" in item.value for item in app.caption))
         self.assertEqual(app.session_state[RESUME_BYTES_KEY], pdf_bytes)
         app.session_state[ASSISTANT_CONSENT_KEY] = True
         app.session_state[ASSISTANT_CONSENT_WIDGET_KEY] = True
@@ -302,6 +360,11 @@ class TestMultipageApplication(unittest.TestCase):
         self.assertFalse(app.session_state[ASSISTANT_CONSENT_KEY])
         self.assertNotIn(ASSISTANT_CONSENT_WIDGET_KEY, app.session_state)
         self.assertIsNone(app.session_state[UPLOAD_FINGERPRINT_KEY])
+        self.assertEqual(len(app.metric), 0)
+        self.assertEqual(len(app.echarts_chart), 0)
+        self.assertTrue(any("Resume: Not loaded" in item.value for item in app.caption))
+        self.assertTrue(any("Match: Not available" in item.value for item in app.caption))
+        self.assertTrue(any("Ready when you are" in item.value for item in app.info))
 
     def test_replacing_resume_processes_new_file_and_revokes_consent(self) -> None:
         app = self._app()
@@ -328,8 +391,41 @@ class TestMultipageApplication(unittest.TestCase):
         self.assertIn("Java", state.candidate.technical_skills)
         self.assertNotIn("Python", state.candidate.technical_skills)
         self.assertTrue(state.is_match_current)
+        self.assertEqual(len(app.metric), 4)
+        self.assertTrue(any("Resume: Loaded" in item.value for item in app.caption))
+        self.assertTrue(any("Match: Current" in item.value for item in app.caption))
+        self.assertTrue(any("Python" in item.value for item in app.markdown))
         self.assertEqual(state.messages, [])
         self.assertFalse(app.session_state[ASSISTANT_CONSENT_KEY])
+
+    def test_invalid_resume_replacement_does_not_keep_previous_dashboard_results(self) -> None:
+        app = self._app()
+        app.file_uploader[0].set_value(
+            (
+                "valid.pdf",
+                _resume_pdf("Maya Lin\nSKILLS\nPython\n"),
+                "application/pdf",
+            )
+        ).run()
+        app.text_area[0].set_value(
+            "Backend Engineer\nRequirements\n- Python\n"
+        ).run()
+        self.assertTrue(app.session_state[AGENT_STATE_KEY].is_match_current)
+
+        app.file_uploader[0].set_value(
+            ("corrupt.pdf", b"not a PDF", "application/pdf")
+        ).run()
+
+        state = app.session_state[AGENT_STATE_KEY]
+        self.assertIsNone(state.candidate)
+        self.assertIsNone(state.matching_result)
+        self.assertFalse(state.is_match_current)
+        self.assertEqual(len(app.metric), 0)
+        self.assertEqual(len(app.echarts_chart), 0)
+        self.assertTrue(any("Resume: Failed" in item.value for item in app.markdown))
+        self.assertTrue(any("Resume: Not loaded" in item.value for item in app.caption))
+        self.assertTrue(any("Match: Not available" in item.value for item in app.caption))
+        self.assertTrue(any("Resume analysis failed" in item.value for item in app.warning))
 
     def test_corrupted_pdf_shows_failed_status_and_error(self) -> None:
         app = self._app()
@@ -345,25 +441,107 @@ class TestMultipageApplication(unittest.TestCase):
 
     def test_resume_page_displays_complete_profile_and_provenance(self) -> None:
         app = self._app()
-        app.session_state[AGENT_STATE_KEY] = _matched_state()
+        candidate = CandidateProfile(
+            name="Maya Lin",
+            projects=[
+                ProjectEntry(
+                    name="OCEAS",
+                    category="Software Engineering Course Project",
+                    project_type="Team Project",
+                    technologies=["React", "TypeScript", "Node.js"],
+                    description=[
+                        "Primary OCEAS summary.",
+                        "Additional OCEAS detail.",
+                        "Primary OCEAS summary.",
+                    ],
+                    raw_text=(
+                        "RAW_PROJECT_BLOCK\nOCEAS\nReact, TypeScript, Node.js\n"
+                        "Software Engineering Course Project\nGitHub\n"
+                        "Primary OCEAS summary.\nAdditional OCEAS detail."
+                    ),
+                    source_pages=[1],
+                ),
+                ProjectEntry(
+                    name="Instagram Ad Engagement Analysis",
+                    category="Machine Learning Course Project",
+                    technologies=["Python", "Scikit-learn", "XGBoost"],
+                    description=["Primary Instagram project summary."],
+                    raw_text="RAW_PROJECT_BLOCK\nGitHub\nPrimary Instagram project summary.",
+                    source_pages=[1],
+                ),
+                ProjectEntry(
+                    name="Simple Task Manager",
+                    category="Personal Full-Stack Project",
+                    status="In Progress",
+                    technologies=["Flask", "Python", "SQLite"],
+                    description=["Primary task manager summary."],
+                    raw_text="RAW_PROJECT_BLOCK\nGitHub\nPrimary task manager summary.",
+                    source_pages=[1],
+                ),
+            ],
+        )
+        state = AgentState()
+        state.set_candidate(
+            candidate,
+            ResumeParseSummary(
+                filename="resume.pdf",
+                total_pages=1,
+                extraction_status="success",
+            ),
+        )
+        app.session_state[AGENT_STATE_KEY] = state
         app.switch_page("app_pages/resume_analysis.py").run()
 
         self.assertEqual(app.exception, [])
-        displayed_text = "\n".join(item.value for item in app.text)
+        displayed_text = "\n".join(
+            [item.value for item in app.text]
+            + [item.value for item in app.subheader]
+            + [item.value for item in app.markdown]
+            + [item.value for item in app.caption]
+        )
         self.assertIn("Maya Lin", displayed_text)
-        self.assertIn("API platform", displayed_text)
-        self.assertIn("Built a service.", displayed_text)
-        self.assertIn("FastAPI", displayed_text)
-        self.assertTrue(any(item.label == "All field page provenance" for item in app.expander))
+        self.assertIn("OCEAS", displayed_text)
+        self.assertIn("Instagram Ad Engagement Analysis", displayed_text)
+        self.assertIn("Simple Task Manager", displayed_text)
+        self.assertIn("Software Engineering Course Project · Team Project", displayed_text)
+        self.assertIn("Personal Full-Stack Project · In Progress", displayed_text)
+        self.assertEqual(displayed_text.count("Primary OCEAS summary."), 1)
+        self.assertEqual(displayed_text.count("Additional OCEAS detail."), 1)
+        self.assertNotIn("RAW_PROJECT_BLOCK", displayed_text)
+        self.assertNotIn("GitHub", displayed_text)
+        self.assertTrue(
+            any(
+                item.label == "Resume source details and page references"
+                for item in app.expander
+            )
+        )
+        self.assertEqual(
+            sum(
+                item.label == "Full description and source details"
+                for item in app.expander
+            ),
+            3,
+        )
+        self.assertTrue(
+            any("Source page(s): 1" in item.value for item in app.caption)
+        )
 
     def test_job_page_displays_metadata_sections_and_raw_jd(self) -> None:
         app = self._app()
-        app.session_state[AGENT_STATE_KEY] = _matched_state()
+        state = _matched_state()
+        state.job.job_title = "**Backend Engineer**"
+        app.session_state[AGENT_STATE_KEY] = state
         app.switch_page("app_pages/job_analysis.py").run()
 
         self.assertEqual(app.exception, [])
-        displayed_text = "\n".join(item.value for item in app.text)
+        displayed_text = "\n".join(
+            [item.value for item in app.text]
+            + [item.value for item in app.subheader]
+            + [item.value for item in app.markdown]
+            + [item.value for item in app.caption]
+        )
         self.assertIn("Backend Engineer", displayed_text)
+        self.assertNotIn("**Backend Engineer**", displayed_text)
         self.assertIn("Example Co", displayed_text)
         self.assertTrue(any(item.label == "Raw job description" for item in app.expander))
         self.assertTrue(any("Kubernetes" in item.value for item in app.markdown))
@@ -385,7 +563,7 @@ class TestMultipageApplication(unittest.TestCase):
             self.assertEqual(app.exception, [])
             self.assertTrue(
                 any(
-                    f"Resume: {status.title()}" in item.value
+                    f"Extraction: {status.title()}" in item.value
                     for item in app.markdown
                 )
             )
@@ -399,20 +577,16 @@ class TestMultipageApplication(unittest.TestCase):
             any("could not be opened" in item.value for item in app.warning)
         )
 
-    def test_skill_intelligence_integrates_native_charts_and_evidence(self) -> None:
+    def test_skill_intelligence_shows_compact_evidence_and_filters(self) -> None:
         app = self._app()
         app.session_state[AGENT_STATE_KEY] = _matched_state()
         app.switch_page("app_pages/skill_intelligence.py").run()
 
         self.assertEqual(app.exception, [])
-        self.assertEqual(len(app.echarts_chart), 2)
-        self.assertIn("matched", app.echarts_chart[0].alt)
-        self.assertIn("evidence source", app.echarts_chart[1].alt.casefold())
+        self.assertEqual(len(app.echarts_chart), 0)
+        self.assertEqual(len(app.metric), 3)
         self.assertTrue(
-            any("source page(s): 2" in item.value.casefold() for item in app.caption)
-        )
-        self.assertTrue(
-            any("Project-Derived" in item.value for item in app.markdown)
+            any("Listed under project technologies" in item.value for item in app.caption)
         )
         self.assertTrue(
             any(
@@ -421,6 +595,42 @@ class TestMultipageApplication(unittest.TestCase):
                 for item in app.info
             )
         )
+
+        app.segmented_control(key="skill_filter_priority").set_value("Preferred").run()
+        preferred_skills = "\n".join(item.value for item in app.markdown)
+        self.assertIn("SQL", preferred_skills)
+        self.assertNotIn("Python", preferred_skills)
+        app.segmented_control(key="skill_filter_priority").set_value("All").run()
+
+        app.segmented_control(key="skill_filter_status").set_value("Matched").run()
+        self.assertEqual(app.exception, [])
+        self.assertTrue(
+            any(item.value == "Skills mentioned in the resume" for item in app.subheader)
+        )
+        self.assertFalse(
+            any(item.value == "Skills without matching evidence" for item in app.subheader)
+        )
+
+        app.checkbox(key="skill_filter_listed_only").check().run()
+        self.assertEqual(app.exception, [])
+        shown_skill_text = "\n".join(item.value for item in app.markdown)
+        self.assertIn("Python", shown_skill_text)
+        self.assertNotIn("FastAPI", shown_skill_text)
+
+    def test_assistant_prompt_starter_uses_current_gaps(self) -> None:
+        app = self._app()
+        app.session_state[AGENT_STATE_KEY] = _matched_state()
+        app.switch_page("app_pages/assistant.py").run()
+
+        starter = next(
+            button
+            for button in app.button
+            if button.key == "assistant_prompt_starter_0"
+        )
+        self.assertIn("Kubernetes", starter.label)
+        starter.click().run()
+
+        self.assertIn("Kubernetes", app.chat_input[0].value)
 
     def test_empty_skill_intelligence_and_job_analysis_states_render(self) -> None:
         app = self._app()
@@ -432,6 +642,31 @@ class TestMultipageApplication(unittest.TestCase):
         app.switch_page("app_pages/job_analysis.py").run()
         self.assertTrue(
             any("No job description analyzed" in item.value for item in app.info)
+        )
+
+        state = AgentState()
+        state.set_job(
+            JobDescription(raw_text="A job description with unrecognized metadata.")
+        )
+        app.session_state[AGENT_STATE_KEY] = state
+        app.switch_page("app_pages/job_analysis.py").run()
+        self.assertTrue(
+            any(
+                "Company: Not identified from the provided text" in item.value
+                for item in app.caption
+            )
+        )
+        self.assertTrue(
+            any("No responsibilities were extracted" in item.value for item in app.caption)
+        )
+
+    def test_empty_roadmap_shows_no_empty_tier_sections(self) -> None:
+        app = self._app()
+        app.switch_page("app_pages/roadmap.py").run()
+
+        self.assertTrue(any("No current skill gaps" in item.value for item in app.info))
+        self.assertFalse(
+            any(item.value.startswith("Tier ") for item in app.subheader)
         )
 
     def test_dashboard_gap_button_opens_assistant_for_selected_skill(self) -> None:
@@ -450,13 +685,13 @@ class TestMultipageApplication(unittest.TestCase):
         gap_button = next(
             button
             for button in app.button
-            if button.label == "Discuss Kubernetes with the assistant"
+            if button.key == "dashboard_gap_mandatory_Kubernetes"
         )
         gap_button.click().run()
 
         self.assertEqual(app.title[0].value, "AI Career Assistant")
         self.assertEqual(
-            app.text_area[0].value,
+            app.chat_input[0].value,
             "How can I improve the evidence for Kubernetes?",
         )
 
@@ -469,6 +704,33 @@ class TestMultipageApplication(unittest.TestCase):
         self.assertTrue(
             any("Personalized learning plans" in item.value for item in app.info)
         )
+        roadmap_text = "\n".join(
+            [item.value for item in app.markdown]
+            + [item.value for item in app.caption]
+            + [item.value for item in app.text]
+        )
+        self.assertIn("Start with required skills", roadmap_text)
+        self.assertIn("listed in the resume", roadmap_text)
+        self.assertIn("Consider preferred skills", roadmap_text)
+        self.assertTrue(
+            any(
+                item.value == "Tier 1 · Missing mandatory requirements"
+                for item in app.subheader
+            )
+        )
+        self.assertTrue(
+            any(
+                item.value == "Tier 2 · Listed skills without examples"
+                for item in app.subheader
+            )
+        )
+        self.assertTrue(
+            any(
+                item.value == "Tier 3 · Missing preferred requirements"
+                for item in app.subheader
+            )
+        )
+        self.assertTrue(any("Python" in item.value for item in app.markdown))
         discuss_buttons = [
             button for button in app.button if button.label.startswith("Discuss ")
         ]
@@ -477,7 +739,7 @@ class TestMultipageApplication(unittest.TestCase):
 
         self.assertEqual(app.title[0].value, "AI Career Assistant")
         self.assertEqual(
-            app.text_area[0].value,
+            app.chat_input[0].value,
             "How can I improve the evidence for Kubernetes?",
         )
 
@@ -488,37 +750,65 @@ class TestMultipageApplication(unittest.TestCase):
         app.switch_page("app_pages/assistant.py").run()
 
         self.assertEqual(app.exception, [])
-        self.assertTrue(app.button[0].disabled)
-        self.assertTrue(any("Exact request data" in item.label for item in app.expander))
+        self.assertTrue(app.chat_input[0].disabled)
+        self.assertTrue(
+            any("Sent to Gemini after consent" in item.value for item in app.markdown)
+        )
+        self.assertTrue(any("Never sent" in item.value for item in app.markdown))
+        self.assertEqual(len(app.json), 0)
 
         app.checkbox[0].check().run()
-        self.assertFalse(app.button[0].disabled)
+        self.assertFalse(app.chat_input[0].disabled)
         self.assertTrue(app.session_state[ASSISTANT_CONSENT_KEY])
+        self.assertEqual(len(app.checkbox), 0)
+        fastapi_match = next(
+            match
+            for match in state.matching_result.mandatory_matches
+            if match.required_skill == "FastAPI"
+        )
         response = AgentResponse(
-            answer="Fallback summary: Python has direct evidence.",
+            answer=(
+                "[Fallback — deterministic summary] "
+                "LLM provider unavailable (AuthenticationError): PRIVATE_PROVIDER_DETAIL"
+            ),
             used_llm=False,
             provider="gemini",
-            citations=[
-                SkillEvidence(
-                    source="technical_skills",
-                    text="Python",
-                    source_pages=[1],
-                )
-            ],
+            citations=fastapi_match.evidence,
             warnings=["Provider unavailable."],
             state=state,
         )
+        def mock_fallback(*, user_message: str, state: AgentState, registry: object):
+            state.messages.extend(
+                [
+                    ChatMessage(role="user", content=user_message.strip()),
+                    ChatMessage(role="assistant", content=response.answer),
+                ]
+            )
+            return response
+
         with mock.patch(
             "src.services.app_helpers.generate_match_explanation",
-            return_value=response,
+            side_effect=mock_fallback,
         ) as generate:
-            app.button[0].click().run()
+            app.chat_input[0].set_value(
+                "Explain my skill coverage and the most important gaps."
+            ).run()
 
         generate.assert_called_once()
         self.assertTrue(
-            any("Deterministic fallback" in warning.value for warning in app.warning)
+            any("Deterministic fallback" in item.value for item in app.caption)
         )
-        self.assertTrue(any("Fallback summary" in item.value for item in app.markdown))
+        self.assertTrue(
+            any(
+                "deterministic coverage and evidence are still available"
+                in item.value
+                for item in app.markdown
+            )
+        )
+        self.assertFalse(
+            any("PRIVATE_PROVIDER_DETAIL" in item.value for item in app.markdown)
+        )
+        self.assertNotIn("PRIVATE_PROVIDER_DETAIL", state.messages[-1].content)
         self.assertTrue(
             any(
                 "Explain my skill coverage and the most important gaps."
@@ -526,15 +816,49 @@ class TestMultipageApplication(unittest.TestCase):
                 for item in app.markdown
             )
         )
-        self.assertTrue(any("Source page(s): 1" in item.value for item in app.caption))
+        self.assertFalse(any(item.label == "View evidence" for item in app.expander))
+        self.assertEqual(
+            app.session_state[ASSISTANT_CITATIONS_KEY][
+                state.messages[-1].timestamp.isoformat()
+            ],
+            fastapi_match.evidence,
+        )
+        app.run()
+        self.assertFalse(
+            any("PRIVATE_PROVIDER_DETAIL" in item.value for item in app.markdown)
+        )
+        self.assertFalse(
+            any("PRIVATE_PROVIDER_DETAIL" in item.value for item in app.warning)
+        )
+
+    def test_assistant_greeting_is_short_and_skips_unneeded_analysis(self) -> None:
+        app = self._app()
+        state = _matched_state()
+        app.session_state[AGENT_STATE_KEY] = state
+        app.session_state[ASSISTANT_CONSENT_KEY] = True
+        app.switch_page("app_pages/assistant.py").run()
+
+        with mock.patch(
+            "src.services.app_helpers.generate_match_explanation"
+        ) as generate:
+            app.chat_input[0].set_value("hello").run()
+
+        generate.assert_not_called()
+        self.assertEqual(len(state.messages), 2)
+        self.assertEqual(state.messages[0].content, "hello")
+        self.assertIn("Hi!", state.messages[1].content)
+        self.assertLess(len(state.messages[1].content), 100)
+        self.assertTrue(any("Assistant reply" in item.value for item in app.caption))
+        self.assertFalse(any(item.label == "View evidence" for item in app.expander))
 
     def test_assistant_gemini_response_and_multi_turn_history_render(self) -> None:
         app = self._app()
         state = _matched_state()
         app.session_state[AGENT_STATE_KEY] = state
         app.switch_page("app_pages/assistant.py").run()
-        app.text_area[0].set_value("First question").run()
         app.checkbox[0].check().run()
+        self.assertTrue(app.session_state[ASSISTANT_CONSENT_KEY])
+        self.assertEqual(len(app.checkbox), 0)
 
         answers = iter(("First grounded answer.", "Second grounded answer."))
 
@@ -557,28 +881,89 @@ class TestMultipageApplication(unittest.TestCase):
             "src.services.app_helpers.generate_match_explanation",
             side_effect=mock_turn,
         ) as generate:
-            app.button[0].click().run()
-            self.assertTrue(any("Gemini response" in item.value for item in app.success))
+            app.chat_input[0].set_value("First question").run()
+            self.assertTrue(any("Gemini response" in item.value for item in app.caption))
             self.assertTrue(any("First question" in item.value for item in app.markdown))
             self.assertTrue(
                 any("First grounded answer." in item.value for item in app.markdown)
             )
             self.assertEqual(len(state.messages), 2)
+            self.assertTrue(app.session_state[ASSISTANT_CONSENT_KEY])
+            self.assertEqual(len(app.checkbox), 0)
 
-            app.text_area[0].set_value("Second question").run()
+            app.chat_input[0].set_value("Second question").run()
             self.assertTrue(any("First question" in item.value for item in app.markdown))
             self.assertTrue(
                 any("First grounded answer." in item.value for item in app.markdown)
             )
-            app.button[0].click().run()
 
         self.assertEqual(generate.call_count, 2)
         self.assertEqual(len(state.messages), 4)
+        self.assertTrue(app.session_state[ASSISTANT_CONSENT_KEY])
+        self.assertEqual(len(app.checkbox), 0)
         self.assertEqual(state.messages[-2].content, "Second question")
         self.assertTrue(any("Second question" in item.value for item in app.markdown))
         self.assertTrue(
             any("Second grounded answer." in item.value for item in app.markdown)
         )
+        rendered_messages = [item.value for item in app.markdown]
+        expected_order = [
+            rendered_messages.index("First question"),
+            rendered_messages.index("First grounded answer."),
+            rendered_messages.index("Second question"),
+            rendered_messages.index("Second grounded answer."),
+        ]
+        self.assertEqual(expected_order, sorted(expected_order))
+        self.assertEqual(rendered_messages.count("First question"), 1)
+        self.assertEqual(rendered_messages.count("First grounded answer."), 1)
+        self.assertEqual(rendered_messages.count("Second question"), 1)
+        self.assertEqual(rendered_messages.count("Second grounded answer."), 1)
+        self.assertEqual(len(app.chat_message), 4)
+
+    def test_assistant_revoke_consent_clears_history_and_blocks_requests(self) -> None:
+        app = self._app()
+        state = _matched_state()
+        state.messages.extend(
+            [
+                ChatMessage(role="user", content="Earlier question"),
+                ChatMessage(role="assistant", content="Earlier answer"),
+            ]
+        )
+        app.session_state[AGENT_STATE_KEY] = state
+        app.switch_page("app_pages/assistant.py").run()
+        app.checkbox[0].check().run()
+
+        def mock_turn(*, user_message: str, state: AgentState, registry: object):
+            state.messages.extend(
+                [
+                    ChatMessage(role="user", content=user_message.strip()),
+                    ChatMessage(role="assistant", content="Grounded answer."),
+                ]
+            )
+            return AgentResponse(
+                answer="Grounded answer.",
+                used_llm=True,
+                provider="gemini",
+                state=state,
+            )
+
+        with mock.patch(
+            "src.services.app_helpers.generate_match_explanation",
+            side_effect=mock_turn,
+        ) as generate:
+            app.chat_input[0].set_value("First question").run()
+            self.assertEqual(generate.call_count, 1)
+            self.assertEqual(len(state.messages), 4)
+
+            app.button(key="assistant_revoke_consent").click().run()
+            self.assertFalse(app.session_state[ASSISTANT_CONSENT_KEY])
+            self.assertEqual(state.messages, [])
+            self.assertTrue(app.chat_input[0].disabled)
+            generate.assert_called_once()
+
+            app.checkbox[0].check().run()
+            app.chat_input[0].set_value("Follow-up after consent").run()
+            self.assertEqual(generate.call_count, 2)
 
     def test_assistant_missing_configuration_is_graceful_and_request_preview_is_minimized(
         self,
@@ -647,10 +1032,13 @@ class TestMultipageApplication(unittest.TestCase):
             "src.services.app_helpers.generate_match_explanation",
             return_value=None,
         ):
-            app.button[0].click().run()
+            app.chat_input[0].set_value("Explain this match.").run()
 
         self.assertTrue(
             any("Gemini is not configured" in warning.value for warning in app.warning)
+        )
+        self.assertFalse(
+            any("GEMINI_API_KEY" in warning.value for warning in app.warning)
         )
 
 

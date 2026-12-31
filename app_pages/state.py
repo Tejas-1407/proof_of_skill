@@ -11,6 +11,10 @@ JOB_TEXT_KEY = "ui_job_description_text"
 ASSISTANT_CONSENT_KEY = "ui_assistant_consent"
 ASSISTANT_QUESTION_DRAFT_KEY = "ui_assistant_question_draft"
 ASSISTANT_FOCUS_SKILL_KEY = "ui_assistant_focus_skill"
+ASSISTANT_FALLBACK_DISPLAY_KEY = "ui_assistant_fallback_displays"
+ASSISTANT_RESPONSE_LABELS_KEY = "ui_assistant_response_labels"
+ASSISTANT_CITATIONS_KEY = "ui_assistant_citations"
+DASHBOARD_INPUTS_OPEN_KEY = "ui_dashboard_inputs_open"
 RESET_UPLOAD_WIDGET_KEY = "ui_reset_upload_widget"
 RESUME_WIDGET_HAS_FILE_KEY = "ui_resume_widget_has_file"
 
@@ -18,6 +22,7 @@ RESUME_UPLOAD_WIDGET_KEY = "dashboard_resume_upload"
 JOB_TEXT_WIDGET_KEY = "dashboard_job_description"
 ASSISTANT_CONSENT_WIDGET_KEY = "assistant_consent_widget"
 ASSISTANT_QUESTION_WIDGET_KEY = "assistant_question_widget"
+ASSISTANT_CHAT_INPUT_KEY = "assistant_chat_input"
 
 
 def initialize_page_state(session_state: MutableMapping[str, Any]) -> None:
@@ -29,6 +34,10 @@ def initialize_page_state(session_state: MutableMapping[str, Any]) -> None:
         ASSISTANT_CONSENT_KEY: False,
         ASSISTANT_QUESTION_DRAFT_KEY: "",
         ASSISTANT_FOCUS_SKILL_KEY: None,
+        ASSISTANT_FALLBACK_DISPLAY_KEY: {},
+        ASSISTANT_RESPONSE_LABELS_KEY: {},
+        ASSISTANT_CITATIONS_KEY: {},
+        ASSISTANT_CHAT_INPUT_KEY: "",
         RESET_UPLOAD_WIDGET_KEY: False,
         RESUME_WIDGET_HAS_FILE_KEY: False,
     }
