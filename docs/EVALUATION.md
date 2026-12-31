@@ -2,37 +2,12 @@
 
 ## Current test status
 
-The repository has **28 passing unit tests**:
-
-- PDF parsing, validation, page boundaries, scanned PDFs, and error handling
-- Candidate information extraction, field provenance, section parsing, and serialization
-- Direct integration of `parse_resume()` with `extract_candidate_info()`
-
-Run the suite with:
+At commit `f8e5edca957822f491eb570f924b28de89aa9da6`, the full `unittest` suite ran **94 tests: all passed**.
 
 ```bash
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-This is a functional test count, not a benchmark or quality metric.
+Coverage includes PDF validation/extraction and partial/scanned behavior; candidate and job-description parsing; deterministic skill matching and provenance; career tool/state behavior; LLM models, mock provider, Gemini adapter conversions, and structured conversation tool-call model serialization.
 
-## Coverage areas
-
-- Multipage text extraction
-- Blank and scanned documents
-- Mixed text/image pages
-- Corrupted, disguised, and encrypted PDFs
-- File path and extension validation
-- Contact details
-- Name extraction
-- Skills
-- Education
-- Experience
-- Projects
-- Certifications
-- Page references
-- Pydantic JSON serialization
-
-## Evaluation limitations
-
-No benchmark corpus, labeled ground-truth dataset, precision/recall measurements, OCR accuracy, or skill matching metrics are implemented. Synthetic tests validate known formatting patterns but do not establish production-level extraction accuracy.
+This is a unit-test result, not a benchmark or extraction-quality metric. The suite has no labeled resume/JD dataset, precision/recall results, live Gemini integration test, or hiring-outcome evaluation. Do not claim general extraction or matching accuracy.

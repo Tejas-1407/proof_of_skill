@@ -1,50 +1,23 @@
 # Project Context
 
-## Purpose
+## Objective
 
-Proof-of-Skill is an application for converting resume PDFs into structured candidate information. The current repository implements a local, deterministic parsing pipeline:
+Proof-of-Skill is intended to help a candidate understand how their resume evidence relates to a job description and support career preparation. The current implementation provides deterministic resume/JD parsing and skill coverage, plus state, career-tool, and LLM-provider foundations. It is not yet an end-to-end career assistant.
 
-1. Validate and open a PDF.
-2. Extract selectable text by page.
-3. Identify extraction status and scanned/image-only pages.
-4. Use section headings and regular expressions to build a structured candidate profile.
+## Implemented scope
 
-The implementation does not evaluate skills, rank candidates, match resumes to jobs, or run an AI agent.
+- **PDF resume parsing:** validates local PDFs, extracts selectable text and image metadata page by page, preserves page-boundary markers, and reports success, partial, empty, or scanned status.
+- **Resume information extraction:** extracts contact fields, skills, education, experience, projects, certifications, and page references using deterministic regexes and section heuristics.
+- **Job description analysis:** extracts title/company, mandatory and preferred skills, responsibilities, qualifications, and original text using heading aliases and a finite technology vocabulary.
+- **Skill matching:** compares mandatory and preferred skills separately, reports missing skills, calculates coverage, and records matching evidence from candidate skill lists, projects, and experience.
+- **Agent foundations:** Pydantic state/conversation models, validated deterministic career tools, an LLM provider protocol, an offline mock, a Gemini adapter, and structured assistant tool-call history.
 
-## Implemented
+## Not implemented
 
-- PDF file validation and PyMuPDF document parsing.
-- Per-page text extraction, page numbering, and combined text with page headers.
-- Extraction statuses for success, partial text, empty documents, and scanned PDFs.
-- Structured extraction of:
-  - Name, email, phone, LinkedIn, and GitHub
-  - Technical skills
-  - Education
-  - Experience
-  - Projects
-  - Certifications
-- Pydantic v2 models with page provenance and JSON serialization.
-- 28 passing `unittest` tests.
+- Conversational orchestration, prompts, evidence-grounded response generation, and multi-turn tool execution
+- OCR, Streamlit UI, deployment, persistence, authentication, or machine-learning/semantic matching
+- Hiring-probability prediction
 
-## Current limitations
+## Limitations
 
-- OCR is not implemented.
-- Encrypted PDFs cannot be parsed.
-- Extraction depends on selectable text and deterministic regex/section rules.
-- Two-column layouts and unusual heading formats may produce incomplete or incorrect sections.
-- Skill and project parsing can contain false positives or merge/split entries incorrectly.
-- Blank-page markers are not included in the combined text produced by the PDF parser.
-- No PDF is persisted or processed outside the local Python process.
-
-## Planned but not implemented
-
-Not implemented in this repository:
-
-- OCR
-- LLM or Gemini API integration
-- Agentic workflows
-- Streamlit or other UI
-- Deployment
-- Machine-learning-based matching or scoring
-- Job descriptions or skill-gap analysis
-- Authentication, storage, or APIs
+Parsing and segmentation are heuristic; unusual layouts and headings can cause omissions or false positives. Job skill recognition uses a finite vocabulary. Matching is exact/canonicalized with limited aliases, not semantic similarity. Skill-page provenance is field-level rather than per-skill. No labeled evaluation dataset is present.

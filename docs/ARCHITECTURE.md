@@ -1,74 +1,44 @@
 # Architecture
 
-## Data flow
+## Current data flow
 
 ```mermaid
-flowchart LR
-    A["PDF file"] --> B["PDF Resume Parser"]
-    B --> C["ParsedResume"]
-    C --> D["Resume Information Extractor"]
-    D --> E["CandidateProfile"]
-    E --> F["Pydantic model / JSON"]
+flowchart TD
+    PDF["Local PDF"] --> RP["resume_parser.parse_resume"]
+    RP --> PR["ParsedResume"]
+    PR --> IE["extract_candidate_info"]
+    IE --> C["CandidateProfile"]
+    JDText["Plain-text job description"] --> JP["parse_job_description"]
+    JP --> J["JobDescription"]
+    C --> T["ToolRegistry / AgentState"]
+    J --> T
+    T --> M["match_candidate_to_job"]
+    M --> R["MatchingResult + SkillEvidence"]
+    R --> T
+    LLMReq["LLMRequest"] --> P["LLMProvider"]
+    P --> Mock["MockLLMProvider"]
+    P --> Gemini["GeminiProvider"]
 ```
 
-## PDF Resume Parser
+The LLM-provider path is not connected to an orchestrator or application entry point.
 
-`src/parsers/resume_parser.py` exposes `parse_resume()`.
+## Implemented modules
 
-- Validates the path, file type, readability, and nonzero size.
-- Opens the document with PyMuPDF.
-- Rejects encrypted PDFs and reports corrupted or unsupported content as parser errors.
-- Extracts text and embedded-image metadata for each page.
-- Builds `PageContent` entries and a combined text representation with `--- Page N ---` headers.
-- Classifies the result as `SUCCESS`, `PARTIAL`, `EMPTY`, or `SCANNED`.
+- **`src/parsers/resume_parser.py`:** `parse_resume()` validates and opens local PDFs with PyMuPDF, extracts selectable text and image metadata per page, preserves page markers, and reports success/partial/empty/scanned outcomes.
+- **`src/parsers/information_extractor.py`:** `extract_candidate_info()` parses page lines into a `CandidateProfile` with contact data, skills, education, experience, projects, certifications, and page references. Logic is deterministic and heuristic.
+- **`src/parsers/job_description_parser.py`:** `parse_job_description()` recognizes known headings and technology terms and returns a `JobDescription`.
+- **`src/services/skill_matcher.py`:** `match_candidate_to_job()` performs exact normalized/limited-alias matching; returns separate mandatory/preferred coverage, missing skills, and evidence.
+- **`src/tools/career_tools.py`:** `ToolRegistry` validates and dispatches `analyze_resume`, `analyze_job_description`, and `match_skills`, stores results in `AgentState`, and records execution outcomes.
+- **`src/models/agent.py`:** serializable agent state, message history, tool execution records, and `AgentResponse`. Candidate/job version changes invalidate stale matching results.
+- **`src/models/tool_call.py`:** shared JSON-validated `ToolCall` model for normalized conversation history.
+- **`src/models/llm.py`:** provider-neutral requests/responses, tool specs, and `LLMToolCall` (a compatibility subclass of `ToolCall`).
+- **`src/agents/`:** `LLMProvider` protocol/errors, scripted offline mock, and Gemini SDK adapter.
+- **`app.py`:** currently empty; no UI or runtime orchestration.
 
-`ParsedResume` is the parser output consumed by the information extractor.
+## Conversation tool-call status
 
-## Resume Information Extractor
-
-`src/parsers/information_extractor.py` exposes `extract_candidate_info()`.
-
-- Flattens page text into normalized line/page pairs.
-- Splits content into header and named section groups.
-- Uses regular expressions for contact data, dates, headings, bullets, education, and experience.
-- Segments education, experience, project, and certification lines into structured entries.
-- Adds sorted source page numbers to fields and nested entries.
-
-The extractor is deterministic and does not call an external model or service.
+`ChatMessage` can now store multiple structured assistant tool calls. Tool responses remain messages with `role="tool"`, `tool_name`, and `tool_call_id`. This model change was committed in Stage 1. `GeminiProvider` has not yet been updated to serialize those assistant calls into Gemini `function_call` parts; therefore end-to-end multi-turn function calling is not implemented.
 
 ## Data models
 
-`src/models/candidate.py` defines Pydantic v2 models:
-
-- `CandidateProfile`
-- `EducationEntry`
-- `ExperienceEntry`
-- `ProjectEntry`
-- `CertificationEntry`
-
-Each nested entry contains raw text and source page numbers. Scalar values remain `None` and collections remain empty when no data is found. `CandidateProfile.model_dump_json()` provides JSON serialization.
-
-## Directory structure
-
-```text
-src/
-  parsers/
-    resume_parser.py
-    information_extractor.py
-  models/
-    candidate.py
-  agents/
-  services/
-  tools/
-tests/
-  test_resume_parser.py
-  test_information_extractor.py
-docs/
-  PROJECT_CONTEXT.md
-  ARCHITECTURE.md
-  TECH_STACK.md
-  EVALUATION.md
-  DEVELOPMENT_LOG.md
-```
-
-The `agents`, `services`, and `tools` directories are package placeholders and contain no implemented application workflow.
+Pydantic v2 models under `src/models/` represent candidate data, job descriptions, matching evidence/results, agent state, normalized tool calls, and normalized LLM requests/responses. The PDF parser returns dataclasses (`ParsedResume` and `PageContent`), which feed the candidate extractor.

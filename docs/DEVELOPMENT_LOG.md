@@ -1,33 +1,43 @@
 # Development Log
 
+This log records implemented repository milestones. Roadmap items are listed as pending, not completed.
+
 ## Initial project setup
 
 - Established the Python package structure.
 - Added parser, model, test, and package directories.
 
-## PDF Resume Parser
+## Resume parsing and information extraction
 
-Implemented:
+- Implemented PDF path validation, PyMuPDF page extraction, page/image metadata, page boundaries, and empty/scanned/partial/success statuses.
+- Implemented deterministic candidate field and section extraction with source page references.
+- Added parser and extractor regression tests.
 
-- Path and PDF validation
-- PyMuPDF page extraction
-- Per-page text and image metadata
-- Page-boundary text assembly
-- Empty, scanned, partial, and success statuses
-- Specific parser exceptions for corrupted and encrypted PDFs
-- Unit tests for parser behavior and PDF integration
+## Job analysis and deterministic matching
 
-## Resume Information Extractor
+- Added the Pydantic `JobDescription` model and deterministic heading/technology extraction.
+- Added `MatchingResult` models and `match_candidate_to_job()` with mandatory/preferred coverage and candidate evidence.
 
-Implemented:
+## Agent state and career tools
 
-- Pydantic v2 candidate profile models
-- Deterministic section splitting
-- Contact and social-profile extraction
-- Skills, education, experience, project, and certification parsing
-- Source page references
-- Direct parser-to-extractor integration coverage
+- Added versioned `AgentState`, conversation/tool history, and stale-match invalidation.
+- Added validated registry tools for resume analysis, job-description analysis, and matching.
 
-## Current state
+## LLM provider foundation
 
-The repository currently contains two working Python modules and 28 passing unit tests. The next work should be selected from measured limitations, but OCR, external AI services, agentic orchestration, UI, deployment, and machine-learning matching are not currently implemented.
+- Added provider-neutral request/response models and `LLMProvider`.
+- Added scripted `MockLLMProvider` and `GeminiProvider` adapter with mocked-client tests.
+- No orchestration loop or UI was implemented in this milestone.
+
+## Milestone 4, Stage 1: conversation model improvements
+
+- Commit `f8e5edc` added shared `ToolCall` validation and `ChatMessage.tool_calls` for structured assistant tool-call history.
+- Preserved `LLMToolCall` and its existing import from `src.models.llm`.
+- Added multi-call and JSON round-trip tests.
+- Gemini history conversion and orchestration remain pending.
+
+## Current verified status
+
+- HEAD: `f8e5edca957822f491eb570f924b28de89aa9da6`.
+- Full suite: 94 tests passed using `.venv/bin/python -m unittest discover -s tests -v`.
+- OCR, conversational orchestration, Gemini multi-turn call pairing, UI, deployment, and labeled evaluation are not implemented.

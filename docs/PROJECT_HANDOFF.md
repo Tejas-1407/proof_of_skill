@@ -44,10 +44,11 @@ flowchart TD
 - **Candidate extractor — `src/parsers/information_extractor.py`:** `extract_candidate_info()` applies regexes, recognized headings, and heuristic segmentation to `ParsedResume.pages`; returns contact data, skills, education, experience, projects, certifications, and page references.
 - **Job analyser — `src/parsers/job_description_parser.py`:** `parse_job_description()` uses heading aliases and a built-in technology-name list to extract title/company, mandatory/preferred skills, responsibilities, qualifications, and raw text.
 - **Skill matcher — `src/services/skill_matcher.py`:** `match_candidate_to_job()` normalizes case, supports the `sklearn`/`scikit-learn` alias, checks complete terms rather than arbitrary substrings, records available candidate evidence, and computes separate coverage and an overall weighted score.
-- **Models — `src/models/`:** Pydantic v2 schemas for candidate and job data, matching evidence/results, agent state, chat messages, and normalized LLM requests/responses.
+- **Models — `src/models/`:** Pydantic v2 schemas for candidate and job data, matching evidence/results, agent state, chat messages, normalized tool calls, and LLM requests/responses.
 - **Career tools — `src/tools/career_tools.py`:** a validated in-process `ToolRegistry` exposes `analyze_resume`, `analyze_job_description`, and `match_skills`; handlers update `AgentState` and record tool execution results.
 - **Agent state — `src/models/agent.py`:** in-memory, serializable conversation/tool history, candidate/job state, warnings, and version-bound matching results. Updating either input invalidates the stored match.
 - **LLM provider layer — `src/agents/`:** provider protocol/error types, a scripted offline mock, and a Google Gemini SDK adapter. Gemini request/response conversion, tool declaration conversion, usage normalization, and API error normalization are implemented. No orchestrator currently calls the provider.
+- **Conversation tool-call model — `src/models/tool_call.py`:** shared JSON-validated `ToolCall`; `ChatMessage.tool_calls` can hold multiple structured assistant calls. `LLMToolCall` remains available from `src.models.llm` as a compatibility subclass.
 
 ### Data flow
 
@@ -60,6 +61,8 @@ and independently:
 `job-description text -> JobDescription`
 
 The matcher consumes `CandidateProfile` and `JobDescription`, then the career-tool handlers can store those objects and the `MatchingResult` in `AgentState`. The Gemini adapter accepts normalized `LLMRequest` objects and returns `LLMResponse`; it is not wired into a turn loop, UI, or the deterministic path.
+
+Assistant messages can now persist structured calls in conversation history, but provider serialization and tool execution in a conversational loop are not implemented.
 
 ## 3. Technology Stack
 
@@ -84,6 +87,7 @@ The recent Git history records these implementation milestones:
 - **Skill matching engine:** mandatory/preferred coverage, missing skills, exact/alias matching, and evidence from skills, project entries, and experience highlights.
 - **Agent state and career tool registry:** versioned state invalidation, validated tool inputs, audit records, and three deterministic registered tools.
 - **LLM provider layer:** provider-independent request/response models and protocol, offline mock provider, and Gemini adapter with mocked-client tests.
+- **Milestone 4, Stage 1:** shared validated tool-call model and structured `ChatMessage` tool-call history; existing `LLMToolCall` import preserved.
 
 These are completed modules, not a completed end-to-end career-coaching agent.
 
@@ -97,9 +101,9 @@ These are completed modules, not a completed end-to-end career-coaching agent.
 ## 6. Current Implementation Status
 
 - **Git branch:** `master`
-- **HEAD:** `dd0f36a31016645b69b74f0f565b59d158f37357` — `feat: add LLM provider abstraction and Gemini adapter`
-- **Status at inspection:** clean before this handoff document was created. After creation, this new file is the only expected untracked change; no commit was made.
-- **Tests:** **90 tests pass** with:
+- **HEAD:** `f8e5edca957822f491eb570f924b28de89aa9da6` — `feat: add structured conversation tool calls`
+- **Status:** worktree was clean when synchronization began. This documentation update leaves uncommitted documentation changes; source and tests are not modified.
+- **Tests:** **94 tests pass** with:
 
   ```bash
   .venv/bin/python -m unittest discover -s tests -v
@@ -107,7 +111,7 @@ These are completed modules, not a completed end-to-end career-coaching agent.
 
 - **Current entry point/UI:** root `app.py` is zero bytes. There is no usable UI or application startup flow.
 - **Live LLM use:** Gemini adapter exists, but tests use fake clients; there is no integrated agent loop and no live API validation in the test suite.
-- **Documentation drift:** the existing README and `docs/PROJECT_CONTEXT.md`, `ARCHITECTURE.md`, `TECH_STACK.md`, `EVALUATION.md`, and `DEVELOPMENT_LOG.md` predate recent milestones. For example, they report 28 tests and say job analysis, matching, agents, and external LLM integration are not implemented. Source and tests at this HEAD are the current authority. These older documents were intentionally not changed as part of this handoff request.
+- **Documentation:** README and project docs are being synchronized to this HEAD; the implementation and tests remain the source of truth.
 
 ### Known limitations and technical issues
 
@@ -117,19 +121,18 @@ These are completed modules, not a completed end-to-end career-coaching agent.
 - Matching uses exact normalized names plus limited aliases and bounded phrase checks. It does not infer related skills, proficiency, recency, or experience quality.
 - Technical-skill source pages are field-level (`field_pages["technical_skills"]`), not a page attribution for each individual skill. Project/experience evidence uses the containing entry's source pages; descriptions are retained as line-level text evidence.
 - Scores quantify extracted skill coverage only. They are not calibrated against hiring outcomes and do not predict hiring probability.
-- Gemini's normalized history currently represents assistant messages as text and tool messages as function responses. `ChatMessage` has no structured assistant function-call field; the adapter does not itself pair an assistant function-call turn with its tool response for a complete multi-turn function-calling history. Resolve this in orchestration/history modeling and tests before relying on subsequent Gemini turns after tool calls.
+- `ChatMessage` now stores structured assistant `tool_calls`, but `GeminiProvider._build_contents_and_system_instruction()` still maps assistant messages as text only and does not serialize those calls as Gemini function-call parts. Multi-turn function-call/function-response pairing is not complete or covered end to end.
 - `.env.example` documents `GEMINI_API_KEY` and `GEMINI_MODEL`, but inspected source reads environment variables with `os.getenv`; no automatic `.env` loading was found. Export variables in the process environment unless a loader is deliberately added.
 - No benchmark dataset, labeled evaluation, production deployment, persistence layer, or authentication is present.
 
 ## 7. Pending Work
 
-1. **Milestone 4 — orchestration, prompts, and evidence grounding:** implement a small Python turn loop that selects a provider, sends history and tool specs, dispatches validated tool calls through the registry, and returns an `AgentResponse`. Add prompts that require answers to be grounded in deterministic tool output and citations to reference actual `SkillEvidence`. Handle errors, warnings, and incomplete context explicitly.
-2. **Gemini multi-turn function-call history pairing:** represent the assistant's structured tool-call turn (including call IDs and arguments) in normalized history, then append corresponding tool responses in the provider's expected order. Add mocked-provider conversion tests for sequential/multiple calls and response pairing.
-3. **Evidence provenance:** retain more precise provenance for individual skills and extracted evidence, not merely the overall technical-skills field or containing entry pages. Do not construct citations from unsupported page assumptions.
-4. **JD skill vocabulary and aliases:** expand or make maintainable the explicit recognized skill vocabulary and aliases. Add focused false-positive/false-negative tests before broadening recognition.
-5. **Documentation refresh:** reconcile the README and earlier docs with the current modules and actual test count. Keep implemented and planned features distinct.
-6. **UI integration:** decide whether to create a Streamlit UI; the dependency exists but `app.py` is empty. The UI should invoke the deterministic tools and optional orchestrator rather than duplicating parsing/matching logic.
-7. **Evaluation:** create a labeled set and measures before claiming extraction or matching accuracy.
+1. **Immediate next task — Milestone 4, Stage 2:** update `GeminiProvider` to serialize assistant `ChatMessage.tool_calls` into Gemini function-call parts and preserve call IDs/order when serializing tool responses. Add offline mocked-client tests for one and multiple calls and request-history round trips.
+2. **Orchestration and evidence grounding:** implement a bounded plain-Python turn loop using `LLMProvider` and `ToolRegistry`, with explicit tool allowlists, privacy-minimized tool results, missing/partial-input handling, and evidence-grounded responses. Do not expose arbitrary local resume paths to the model.
+3. **Evidence provenance:** retain more precise provenance for individual skills and extracted evidence, not merely the overall technical-skills field or containing entry pages.
+4. **JD skill vocabulary and aliases:** improve the finite recognized skill vocabulary with focused false-positive/false-negative tests.
+5. **UI integration:** decide whether to create a Streamlit UI; the dependency exists but `app.py` is empty.
+6. **Evaluation:** create a labeled dataset and measures before claiming extraction or matching accuracy.
 
 Items above are pending recommendations/roadmap, not implemented behavior.
 

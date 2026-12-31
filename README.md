@@ -1,13 +1,16 @@
 # Proof-of-Skill
 
-Proof-of-Skill is a Python project for extracting structured candidate information from resume PDFs.
+Proof-of-Skill is a Python project for structuring resume and job-description data, comparing candidate skills against job requirements, and laying groundwork for a career-coaching assistant.
 
-## Implemented modules
+## Current implementation
 
-- **PDF Resume Parser:** validates PDFs, extracts selectable text per page, identifies image-only pages, and reports extraction status.
-- **Resume Information Extractor:** converts parsed resume text into a Pydantic candidate profile for contact details, skills, education, experience, projects, and certifications.
+- **PDF Resume Parser:** validates local PDFs, extracts selectable text and image metadata per page, and reports extraction status. OCR is not implemented.
+- **Resume Information Extractor:** deterministically extracts contact fields, skills, education, experience, projects, certifications, and source pages.
+- **Job Description Analyser:** extracts title/company, requirements, preferred skills, responsibilities, and qualifications.
+- **Skill Matching Engine:** reports mandatory/preferred coverage, missing skills, and matching evidence.
+- **Agent foundations:** state, validated career tool registry, provider-neutral LLM models, offline mock, Gemini adapter, and structured assistant tool-call history.
 
-The project does not currently implement OCR, external AI APIs, agentic workflows, a UI, deployment, or machine-learning candidate matching.
+There is not yet an orchestrator, usable UI, or end-to-end conversational assistant. Streamlit is a listed dependency only. Gemini adapter tests use mocked clients; no live API integration is exercised. Matching scores are skill-coverage measures, not hiring probabilities. No labeled evaluation dataset exists.
 
 ## Quick start on Debian/Linux
 
@@ -24,7 +27,7 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-Run the 28 unit tests:
+Run the 94 unit tests:
 
 ```bash
 .venv/bin/python -m unittest discover -s tests -v
@@ -49,6 +52,7 @@ print(profile.model_dump_json(indent=2))
 - [Technology stack](docs/TECH_STACK.md)
 - [Evaluation](docs/EVALUATION.md)
 - [Development log](docs/DEVELOPMENT_LOG.md)
+- [Project handoff](docs/PROJECT_HANDOFF.md)
 
 ## Project structure
 

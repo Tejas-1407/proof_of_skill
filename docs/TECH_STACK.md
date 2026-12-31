@@ -1,43 +1,20 @@
 # Technology Stack
 
-## Implemented technologies
+## Runtime and dependencies
 
-### Python
+- **Python:** current virtual environment is Python 3.13.5. The repository has no `pyproject.toml` or declared supported Python range.
+- **PyMuPDF (`pymupdf==2.3`):** opens PDFs and extracts selectable page text and image metadata. OCR is not implemented.
+- **Pydantic v2 (`pydantic==2.14.4`):** validates and serializes candidate, job, matching, agent-state, conversation, and provider request/response models.
+- **Google Gen AI SDK (`google-genai==3.12.0`):** used by `GeminiProvider` for Gemini `generate_content` calls. The adapter is implemented, but no orchestrator invokes it and tests use mock clients.
+- **Streamlit (`streamlit==1.69.0`):** present in `requirements.txt`; no Streamlit imports or UI are implemented, and `app.py` is empty.
+- **Python standard library:** `re` supports deterministic extraction and matching helpers; `unittest` is used for tests; `dataclasses`, `pathlib`, and typing support parser structures and interfaces.
 
-Python is the implementation language for the parsers, Pydantic models, and test suite. The project uses modern type annotations, dataclasses, and the standard-library `unittest` framework.
+`requirements.txt` pins a wider set of packages than the current application imports. Presence in the dependency list does not imply an implemented feature. No new dependency is required for the current parser, tool, or model layers.
 
-### PyMuPDF
+## Configuration
 
-PyMuPDF opens and reads PDF documents. It provides:
+`.env.example` names `GEMINI_API_KEY` and `GEMINI_MODEL`. `GeminiProvider` reads these with `os.getenv`; inspected application code does not automatically load `.env`. Set variables in the process environment for a live API call. Never put real credentials in source control. `GEMINI_MODEL` defaults in code to `gemini-2.5-flash`.
 
-- File validation and document opening
-- Page iteration
-- Selectable-text extraction
-- Embedded-image detection
-- PDF document closure
+## Testing
 
-PyMuPDF does not perform OCR in this project.
-
-### Pydantic v2
-
-Pydantic v2 defines validated, serializable candidate data structures. It provides:
-
-- Nested candidate/education/experience/project/certification models
-- Default empty collections and `None` values
-- Whitespace trimming
-- Dictionary and JSON serialization
-
-### Regex
-
-The standard-library `re` module implements deterministic resume field extraction:
-
-- Email, phone, LinkedIn, GitHub, URLs, dates, and section headings
-- Bullet and numbered-line recognition
-- Education and experience parsing
-- Project header, technology, and URL parsing
-
-Regex extraction is intentionally local and does not use a language model.
-
-### unittest
-
-`unittest` is used for the parser and extractor tests. Tests create temporary PDFs with PyMuPDF and verify dataclass/model output, page provenance, error types, and serialization.
+The test suite uses standard-library `unittest`; PyMuPDF creates temporary PDFs. Gemini adapter tests use mocked clients and do not call the live service.
