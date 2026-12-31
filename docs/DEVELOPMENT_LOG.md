@@ -73,12 +73,16 @@ This log records implemented repository milestones. Roadmap items are listed as 
 - Added a deterministic three-tier preparation queue: missing mandatory requirements, listed skills without project/experience examples, and missing preferred requirements. Interview generation, personalized learning plans, progress tracking, and proficiency measures remain unimplemented.
 - Added gap-based assistant prompt starters and retained explicit consent and the existing privacy boundary. Gemini remains optional; no live API calls were made.
 - The six-page redesign baseline is at commit `6976808111067d46daf345087e2910ba0e2a02a8` (`feat: redesign Proof-of-Skill Streamlit interface`). Follow-up UI refinements, tests, and documentation remain uncommitted.
-- Added focused AppTest and roadmap-classification cases. The full suite now reports **176 tests passed** with `.venv/bin/python -m unittest discover -s tests -v`.
+- Added focused AppTest and roadmap-classification cases. At that stage, the full suite reported **176 tests passed** with `.venv/bin/python -m unittest discover -s tests -v`.
 - Browser smoke checks at 1280px and 375px covered Dashboard, Skill Intelligence, AI Career Assistant, and Preparation Roadmap; no horizontal overflow was observed.
 - `.agents/` remains untouched.
 
-## Current verified status
+## Current implementation status (2026-12-31)
 
-- HEAD is `6976808111067d46daf345087e2910ba0e2a02a8` (`feat: redesign Proof-of-Skill Streamlit interface`); follow-up refinements and documentation are uncommitted.
-- Full suite: **176 tests passed** with `.venv/bin/python -m unittest discover -s tests -v`.
-- OCR, deployment, persistence, authentication, personalized learning plans, interview generation, and labeled evaluation are not implemented.
+- Branch: `master`; HEAD: `d70c6bfb0a9b95aa606915a4b62cc3e6f230ea96`. The current worktree contains uncommitted application, test, and documentation changes.
+- Full suite: **188 tests run; 1 skipped; all remaining tests passed** with `.venv/bin/python -m unittest discover -s tests -v`.
+- Dashboard input changes trigger a rerun after processing so dashboard metrics/status and the persistent sidebar reflect the same `AgentState`. Replacement, removal, and invalid-resume cases are covered by AppTest.
+- The assistant uses native Streamlit chat input/messages, preserves per-session consent until revocation or source-input changes, and clears its conversation when consent is revoked. Standalone greetings receive a short local reply; evidence remains in current match/citation state, with no evidence expander in the UI.
+- The assistant system instruction asks Gemini to answer concisely, avoid unsolicited skill summaries, mention projects only when relevant, and explain requested evidence selectively. Non-greeting LLM output remains model-generated and is not independently validated.
+- Gemini remains optional and consent-gated. Tests use mocked providers/clients; no live Gemini request was made.
+- OCR, deployment, persistence, authentication, personalized learning plans, interview generation, and labeled evaluation remain unimplemented.
