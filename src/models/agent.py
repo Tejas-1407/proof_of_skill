@@ -105,6 +105,21 @@ class AgentState(BaseModel):
         self.candidate_version += 1
         self._invalidate_match()
 
+    def clear_candidate(
+        self,
+        resume_summary: ResumeParseSummary | None = None,
+    ) -> None:
+        """Deactivate the current candidate, store latest summary, and invalidate matches."""
+        if self.candidate is not None:
+            self.candidate = None
+            self.candidate_version += 1
+        self.resume_summary = resume_summary
+        self._invalidate_match()
+
+    def invalidate_match(self) -> None:
+        """Clear any current matching result and its version bindings."""
+        self._invalidate_match()
+
     def set_job(self, job: JobDescription) -> None:
         """Store a new job description, bump its version, and invalidate matches."""
         self.job = job

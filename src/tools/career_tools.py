@@ -83,22 +83,28 @@ def _to_resume_summary(parsed: ParsedResume) -> ResumeParseSummary:
 
 
 def _handle_analyze_resume(args: AnalyzeResumeInput, state: AgentState) -> ToolResult:
-    """Parse a PDF resume and extract a CandidateProfile into AgentState."""
+    """Parse a PDF resume and update active candidate state."""
     tool_name = "analyze_resume"
     try:
         parsed = parse_resume(args.file_path)
     except _RESUME_ERRORS as exc:
+        state.clear_candidate(resume_summary=None)
+        warning = f"Resume analysis failed ({type(exc).__name__}): {exc}"
+        state.warnings.append(warning)
         return ToolResult(
             ok=False,
             tool_name=tool_name,
             error_type=type(exc).__name__,
             error=str(exc),
+            warnings=[warning],
         )
 
     summary = _to_resume_summary(parsed)
 
     if parsed.extraction_status is ExtractionStatus.EMPTY:
         message = parsed.message or "PDF contains no extractable text."
+        state.clear_candidate(resume_summary=summary)
+        state.warnings.append(message)
         return ToolResult(
             ok=False,
             tool_name=tool_name,
@@ -113,6 +119,8 @@ def _handle_analyze_resume(args: AnalyzeResumeInput, state: AgentState) -> ToolR
             parsed.message
             or "PDF appears to be scanned or image-based. OCR is not implemented."
         )
+        state.clear_candidate(resume_summary=summary)
+        state.warnings.append(message)
         return ToolResult(
             ok=False,
             tool_name=tool_name,
@@ -134,6 +142,7 @@ def _handle_analyze_resume(args: AnalyzeResumeInput, state: AgentState) -> ToolR
 
     profile = extract_candidate_info(parsed)
     state.set_candidate(profile, summary)
+    state.warnings.extend(warnings)
 
     return ToolResult(
         ok=True,

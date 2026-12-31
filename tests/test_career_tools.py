@@ -203,19 +203,141 @@ class TestCareerTools(unittest.TestCase):
         self.assertIsNone(self.state.candidate)
         self.assertEqual(self.state.candidate_version, 0)
 
-    def test_failed_resume_load_preserves_previous_valid_state(self) -> None:
-        valid_pdf = self._create_text_pdf("valid.pdf", "Maya Lin\nSKILLS\nPython\n")
-        scanned_pdf = self._create_scanned_pdf("scanned.pdf")
+    def test_empty_resume_after_valid_resume_clears_candidate_and_invalidates_match(self) -> None:
+        valid_pdf = self._create_text_pdf("resume_a.pdf", "Maya Lin\nSKILLS\nPython, SQL\n")
+        empty_pdf = self.tmp_path / "resume_b_empty.pdf"
+        empty_pdf.write_bytes(b"")
 
-        first = self.registry.execute("analyze_resume", {"file_path": str(valid_pdf)}, self.state)
-        self.assertTrue(first.ok)
-        self.assertEqual(self.state.candidate_version, 1)
+        self.assertTrue(
+            self.registry.execute("analyze_resume", {"file_path": str(valid_pdf)}, self.state).ok
+        )
+        self.assertTrue(
+            self.registry.execute(
+                "analyze_job_description",
+                {"text": "Requirements\n- Python, SQL"},
+                self.state,
+            ).ok
+        )
+        match_a = self.registry.execute("match_skills", {}, self.state)
+        self.assertTrue(match_a.ok)
+        self.assertTrue(self.state.is_match_current)
 
-        second = self.registry.execute("analyze_resume", {"file_path": str(scanned_pdf)}, self.state)
-        self.assertFalse(second.ok)
-        self.assertEqual(self.state.candidate_version, 1)
-        self.assertEqual(self.state.candidate.name, "Maya Lin")
-        self.assertEqual(self.state.resume_summary.filename, "valid.pdf")
+        empty_res = self.registry.execute(
+            "analyze_resume",
+            {"file_path": str(empty_pdf)},
+            self.state,
+        )
+        self.assertFalse(empty_res.ok)
+        self.assertEqual(empty_res.error_type, "EmptyPDF")
+        self.assertIsNone(empty_res.data["candidate"])
+        self.assertIsNone(self.state.candidate)
+        self.assertEqual(self.state.candidate_version, 2)
+        self.assertEqual(self.state.resume_summary.filename, "resume_b_empty.pdf")
+        self.assertEqual(self.state.resume_summary.extraction_status, "empty")
+        self.assertIsNotNone(self.state.resume_summary.message)
+        self.assertTrue(self.state.warnings)
+        self.assertIsNone(self.state.matching_result)
+        self.assertIsNone(self.state.matched_candidate_version)
+        self.assertIsNone(self.state.matched_job_version)
+        self.assertFalse(self.state.is_match_current)
+
+        # Matching after failure must not reuse Resume A.
+        blocked_match = self.registry.execute("match_skills", {}, self.state)
+        self.assertFalse(blocked_match.ok)
+        self.assertEqual(blocked_match.error_type, "MissingContextError")
+        self.assertIsNone(self.state.matching_result)
+
+    def test_scanned_resume_after_valid_resume_clears_candidate_and_allows_recovery(self) -> None:
+        valid_pdf = self._create_text_pdf("resume_a.pdf", "Maya Lin\nSKILLS\nPython, SQL\n")
+        scanned_pdf = self._create_scanned_pdf("resume_b_scanned.pdf")
+        replacement_pdf = self._create_text_pdf("resume_c.pdf", "Alex Smith\nSKILLS\nPython\n")
+
+        self.assertTrue(
+            self.registry.execute("analyze_resume", {"file_path": str(valid_pdf)}, self.state).ok
+        )
+        self.assertTrue(
+            self.registry.execute(
+                "analyze_job_description",
+                {"text": "Requirements\n- Python, SQL"},
+                self.state,
+            ).ok
+        )
+        self.assertTrue(self.registry.execute("match_skills", {}, self.state).ok)
+        self.assertTrue(self.state.is_match_current)
+
+        scanned_res = self.registry.execute(
+            "analyze_resume",
+            {"file_path": str(scanned_pdf)},
+            self.state,
+        )
+        self.assertFalse(scanned_res.ok)
+        self.assertEqual(scanned_res.error_type, "ScannedPDF")
+        self.assertIsNone(scanned_res.data["candidate"])
+        self.assertIsNone(self.state.candidate)
+        self.assertEqual(self.state.candidate_version, 2)
+        self.assertEqual(self.state.resume_summary.filename, "resume_b_scanned.pdf")
+        self.assertEqual(self.state.resume_summary.extraction_status, "scanned")
+        self.assertIn("OCR is not implemented", " ".join(scanned_res.warnings))
+        self.assertIn("OCR is not implemented", " ".join(self.state.warnings))
+        self.assertIsNone(self.state.matching_result)
+        self.assertFalse(self.state.is_match_current)
+
+        # Matching after scanned failure must not reuse Resume A.
+        blocked_match = self.registry.execute("match_skills", {}, self.state)
+        self.assertFalse(blocked_match.ok)
+        self.assertEqual(blocked_match.error_type, "MissingContextError")
+
+        # Subsequent valid upload establishes a new active candidate.
+        recovered = self.registry.execute(
+            "analyze_resume",
+            {"file_path": str(replacement_pdf)},
+            self.state,
+        )
+        self.assertTrue(recovered.ok)
+        self.assertEqual(self.state.candidate_version, 3)
+        self.assertEqual(self.state.candidate.name, "Alex Smith")
+        self.assertEqual(self.state.resume_summary.filename, "resume_c.pdf")
+        self.assertEqual(self.state.resume_summary.extraction_status, "success")
+        self.assertFalse(self.state.is_match_current)
+
+        match_c = self.registry.execute("match_skills", {}, self.state)
+        self.assertTrue(match_c.ok)
+        self.assertTrue(self.state.is_match_current)
+        self.assertEqual(match_c.data["matching_result"]["overall_score"], 50.0)
+        self.assertEqual(self.state.matched_candidate_version, 3)
+        self.assertEqual(self.state.matched_job_version, 1)
+
+    def test_corrupted_resume_after_valid_resume_clears_candidate_and_invalidates_match(self) -> None:
+        valid_pdf = self._create_text_pdf("resume_a.pdf", "Maya Lin\nSKILLS\nPython\n")
+        corrupt_pdf = self.tmp_path / "resume_b_corrupt.pdf"
+        corrupt_pdf.write_bytes(b"%PDF-1.4\nnot valid pdf data")
+
+        self.assertTrue(
+            self.registry.execute("analyze_resume", {"file_path": str(valid_pdf)}, self.state).ok
+        )
+        self.assertTrue(
+            self.registry.execute(
+                "analyze_job_description",
+                {"text": "Requirements\n- Python"},
+                self.state,
+            ).ok
+        )
+        self.assertTrue(self.registry.execute("match_skills", {}, self.state).ok)
+        self.assertTrue(self.state.is_match_current)
+
+        failed = self.registry.execute("analyze_resume", {"file_path": str(corrupt_pdf)}, self.state)
+        self.assertFalse(failed.ok)
+        self.assertEqual(failed.error_type, "CorruptedPDFError")
+        self.assertIsNone(self.state.candidate)
+        self.assertIsNone(self.state.resume_summary)
+        self.assertEqual(self.state.candidate_version, 2)
+        self.assertIsNone(self.state.matching_result)
+        self.assertFalse(self.state.is_match_current)
+        self.assertTrue(self.state.warnings)
+
+        blocked_match = self.registry.execute("match_skills", {}, self.state)
+        self.assertFalse(blocked_match.ok)
+        self.assertEqual(blocked_match.error_type, "MissingContextError")
 
     def test_analyze_resume_file_and_input_errors(self) -> None:
         missing = self.registry.execute(

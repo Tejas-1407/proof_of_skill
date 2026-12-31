@@ -180,6 +180,33 @@ class TestAgentModels(unittest.TestCase):
         state.job_version += 1
         self.assertFalse(state.is_match_current)
 
+    def test_clear_candidate_deactivates_profile_and_invalidates_match(self) -> None:
+        state = AgentState()
+        state.set_candidate(self._sample_candidate("Maya Lin"), self._sample_summary())
+        state.set_job(self._sample_job("Backend Engineer"))
+        state.set_matching_result(self._sample_match(100.0))
+        self.assertTrue(state.is_match_current)
+
+        scanned_summary = ResumeParseSummary(
+            filename="scanned.pdf",
+            total_pages=1,
+            extraction_status="scanned",
+            message="PDF appears to be scanned. OCR is not implemented.",
+        )
+        state.clear_candidate(resume_summary=scanned_summary)
+
+        self.assertIsNone(state.candidate)
+        self.assertEqual(state.resume_summary, scanned_summary)
+        self.assertEqual(state.candidate_version, 2)
+        self.assertEqual(state.job_version, 1)
+        self.assertIsNone(state.matching_result)
+        self.assertIsNone(state.matched_candidate_version)
+        self.assertIsNone(state.matched_job_version)
+        self.assertFalse(state.is_match_current)
+
+        with self.assertRaises(ValueError):
+            state.set_matching_result(self._sample_match(50.0))
+
     def test_agent_state_and_response_json_round_trip(self) -> None:
         state = AgentState(
             messages=[
