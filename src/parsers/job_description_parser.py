@@ -170,7 +170,7 @@ def _extract_skills(lines: list[str], allow_prose: bool = False) -> list[str]:
         if "," in content or ";" in content or "|" in content:
             for token in _split_skill_tokens(content):
                 token = token.strip()
-                if _COMMON_SKILL_RE.fullmatch(token, re.IGNORECASE):
+                if _COMMON_SKILL_RE.fullmatch(token):
                     found.append(token)
 
     return _dedupe(found)

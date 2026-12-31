@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 
 from src.models.job_description import JobDescription
-from src.parsers.job_description_parser import parse_job_description
+from src.parsers.job_description_parser import _COMMON_SKILL_RE, parse_job_description
 
 
 class TestJobDescriptionParser(unittest.TestCase):
@@ -116,6 +116,21 @@ Terraform, terraform
         )
         self.assertEqual(result.mandatory_skills, ["python", "SQL"])
         self.assertEqual(result.preferred_skills, ["Terraform"])
+
+    def test_skill_fullmatch_starts_at_token_beginning_and_ignores_case(self) -> None:
+        # Regression: passing re.IGNORECASE (2) as positional `pos` skipped the first 2 chars,
+        # causing "xxgo" to match "go" and "go" itself to fail fullmatch.
+        self.assertIsNone(_COMMON_SKILL_RE.fullmatch("xxgo"))
+        self.assertIsNone(_COMMON_SKILL_RE.fullmatch("xxpython"))
+        self.assertIsNotNone(_COMMON_SKILL_RE.fullmatch("go"))
+        self.assertIsNotNone(_COMMON_SKILL_RE.fullmatch("GO"))
+        self.assertIsNotNone(_COMMON_SKILL_RE.fullmatch("pYtHoN"))
+        self.assertIsNotNone(_COMMON_SKILL_RE.fullmatch("ScIkIt-LeArN"))
+
+        result = parse_job_description(
+            "Requirements\n- xxgo, GO, pYtHoN, ScIkIt-LeArN\n"
+        )
+        self.assertEqual(result.mandatory_skills, ["GO", "pYtHoN", "ScIkIt-LeArN"])
 
 
 if __name__ == "__main__":
