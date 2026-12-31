@@ -39,11 +39,17 @@ def _build_contents_and_system_instruction(
         system_parts.append(explicit_system)
 
     contents: list[types.Content] = []
+    pending_calls: dict[str, str] = {}
     for message in messages:
         if message.role == "system":
             if message.content:
                 system_parts.append(message.content)
         elif message.role == "user":
+            if pending_calls:
+                pending_ids = ", ".join(pending_calls)
+                raise LLMConfigurationError(
+                    f"Gemini history has unresolved function call(s): {pending_ids}."
+                )
             contents.append(
                 types.Content(
                     role="user",
@@ -51,26 +57,84 @@ def _build_contents_and_system_instruction(
                 )
             )
         elif message.role == "assistant":
+            if pending_calls:
+                pending_ids = ", ".join(pending_calls)
+                raise LLMConfigurationError(
+                    f"Gemini history has unresolved function call(s): {pending_ids}."
+                )
+            parts: list[types.Part] = []
+            if message.content or not message.tool_calls:
+                parts.append(types.Part.from_text(text=message.content))
+            for call in message.tool_calls:
+                call_id = call.call_id.strip()
+                name = call.name.strip()
+                if not call_id:
+                    raise LLMConfigurationError(
+                        "Gemini assistant function calls must have a non-empty call ID."
+                    )
+                if not name:
+                    raise LLMConfigurationError(
+                        f"Gemini function call '{call_id}' must have a non-empty name."
+                    )
+                if call_id in pending_calls:
+                    raise LLMConfigurationError(
+                        f"Gemini history contains duplicate pending function call ID '{call_id}'."
+                    )
+                function_call = types.FunctionCall(
+                    id=call_id,
+                    name=name,
+                    args=call.arguments,
+                )
+                parts.append(types.Part(function_call=function_call))
+                pending_calls[call_id] = name
             contents.append(
                 types.Content(
                     role="model",
-                    parts=[types.Part.from_text(text=message.content)],
+                    parts=parts,
                 )
             )
         elif message.role == "tool":
+            call_id = (message.tool_call_id or "").strip()
+            name = (message.tool_name or "").strip()
+            if not call_id:
+                raise LLMConfigurationError(
+                    "Gemini function responses must have a non-empty tool_call_id."
+                )
+            if not name:
+                raise LLMConfigurationError(
+                    f"Gemini function response '{call_id}' must have a non-empty tool_name."
+                )
+            expected_name = pending_calls.get(call_id)
+            if expected_name is None:
+                raise LLMConfigurationError(
+                    f"Gemini function response '{call_id}' has no preceding assistant function call."
+                )
+            if name != expected_name:
+                raise LLMConfigurationError(
+                    f"Gemini function response '{call_id}' names '{name}', "
+                    f"but its assistant call names '{expected_name}'."
+                )
+
             payload = _parse_tool_response_payload(message.content)
             contents.append(
                 types.Content(
                     role="user",
                     parts=[
                         types.Part.from_function_response(
-                            name=message.tool_name or "tool",
+                            name=name,
                             response=payload,
-                            id=message.tool_call_id,
+                            id=call_id,
                         )
                     ],
                 )
             )
+            del pending_calls[call_id]
+
+    if pending_calls:
+        pending_ids = ", ".join(pending_calls)
+        raise LLMConfigurationError(
+            f"Gemini history ends with unresolved function call(s): {pending_ids}."
+        )
 
     system_instruction = "\n\n".join(system_parts) if system_parts else None
     return contents, system_instruction
@@ -135,14 +199,18 @@ def _normalize_response(response: Any, fallback_model: str) -> LLMResponse:
         finish_reason = _normalize_finish_reason(getattr(primary, "finish_reason", None))
         content = getattr(primary, "content", None)
         parts = getattr(content, "parts", None) or []
-        for idx, part in enumerate(parts):
+        for part in parts:
             part_text = getattr(part, "text", None)
             if part_text:
                 text_parts.append(part_text)
             fc = getattr(part, "function_call", None)
             if fc is not None:
                 fc_name = getattr(fc, "name", None) or ""
-                fc_id = getattr(fc, "id", None) or f"{fc_name}_{idx}"
+                fc_id = getattr(fc, "id", None)
+                if not isinstance(fc_id, str) or not fc_id.strip():
+                    raise LLMConfigurationError(
+                        f"Gemini function call '{fc_name or '(unnamed)'}' did not include a call ID."
+                    )
                 fc_args = dict(getattr(fc, "args", None) or {})
                 tool_calls.append(
                     LLMToolCall(

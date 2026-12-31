@@ -9,6 +9,7 @@ from unittest import mock
 
 from google.genai import errors as genai_errors
 from google.genai import types
+from pydantic import ValidationError
 
 from src.agents.gemini_provider import DEFAULT_GEMINI_MODEL, GeminiProvider
 from src.agents.llm_provider import (
@@ -85,7 +86,17 @@ class TestGeminiProvider(unittest.TestCase):
             messages=[
                 ChatMessage(role="system", content="Never fabricate skills."),
                 ChatMessage(role="user", content="Summarize my fit."),
-                ChatMessage(role="assistant", content="Sure, let me check."),
+                ChatMessage(
+                    role="assistant",
+                    content="Sure, let me check.",
+                    tool_calls=[
+                        {
+                            "call_id": "call_1",
+                            "name": "match_skills",
+                            "arguments": {"candidate": "current"},
+                        }
+                    ],
+                ),
                 ChatMessage(
                     role="tool",
                     content='{"ok": true, "score": 80}',
@@ -122,6 +133,13 @@ class TestGeminiProvider(unittest.TestCase):
         self.assertEqual(len(sent["contents"]), 3)
         self.assertEqual(sent["contents"][0].role, "user")
         self.assertEqual(sent["contents"][1].role, "model")
+        self.assertEqual(sent["contents"][1].parts[0].text, "Sure, let me check.")
+        self.assertEqual(sent["contents"][1].parts[1].function_call.name, "match_skills")
+        self.assertEqual(sent["contents"][1].parts[1].function_call.id, "call_1")
+        self.assertEqual(
+            sent["contents"][1].parts[1].function_call.args,
+            {"candidate": "current"},
+        )
         self.assertEqual(sent["contents"][2].parts[0].function_response.name, "match_skills")
         self.assertEqual(sent["contents"][2].parts[0].function_response.id, "call_1")
 
@@ -135,7 +153,7 @@ class TestGeminiProvider(unittest.TestCase):
                             SimpleNamespace(
                                 text=None,
                                 function_call=SimpleNamespace(
-                                    id=None,
+                                    id="call_resume",
                                     name="analyze_resume",
                                     args={"file_path": "resume.pdf"},
                                 ),
@@ -169,7 +187,7 @@ class TestGeminiProvider(unittest.TestCase):
 
         self.assertIsNone(result.text)
         self.assertEqual(len(result.tool_calls), 1)
-        self.assertEqual(result.tool_calls[0].call_id, "analyze_resume_0")
+        self.assertEqual(result.tool_calls[0].call_id, "call_resume")
         self.assertEqual(result.tool_calls[0].name, "analyze_resume")
         self.assertEqual(result.tool_calls[0].arguments, {"file_path": "resume.pdf"})
         self.assertIsNone(result.usage)
@@ -180,6 +198,193 @@ class TestGeminiProvider(unittest.TestCase):
             sent_config.tools[0].function_declarations[0].name,
             "analyze_resume",
         )
+
+    def test_multiple_tool_calls_and_responses_preserve_order_and_ids(self) -> None:
+        fake_client = _FakeClient(
+            response=SimpleNamespace(
+                candidates=[],
+                model_version="gemini-test",
+                usage_metadata=None,
+            )
+        )
+        provider = GeminiProvider(client=fake_client)
+        request = LLMRequest(
+            messages=[
+                ChatMessage(role="user", content="Analyze the resume."),
+                ChatMessage(
+                    role="assistant",
+                    content="I will inspect it.",
+                    tool_calls=[
+                        {
+                            "call_id": "resume-1",
+                            "name": "parse_resume",
+                            "arguments": {"path": "r.pdf"},
+                        },
+                        {
+                            "call_id": "skills-1",
+                            "name": "extract_skills",
+                            "arguments": {},
+                        },
+                    ],
+                ),
+                ChatMessage(
+                    role="tool",
+                    content='{"pages": 2}',
+                    tool_name="parse_resume",
+                    tool_call_id="resume-1",
+                ),
+                ChatMessage(
+                    role="tool",
+                    content='["Python", "SQL"]',
+                    tool_name="extract_skills",
+                    tool_call_id="skills-1",
+                ),
+                ChatMessage(role="assistant", content="The resume has been analyzed."),
+                ChatMessage(role="user", content="Now check another file."),
+                ChatMessage(
+                    role="assistant",
+                    content="",
+                    tool_calls=[
+                        {
+                            "call_id": "resume-2",
+                            "name": "parse_resume",
+                            "arguments": {"path": "b.pdf"},
+                        },
+                    ],
+                ),
+                ChatMessage(
+                    role="tool",
+                    content="not-json",
+                    tool_name="parse_resume",
+                    tool_call_id="resume-2",
+                ),
+            ]
+        )
+
+        provider.generate(request)
+
+        contents = fake_client.models.calls[0]["contents"]
+        self.assertEqual(
+            [content.role for content in contents],
+            ["user", "model", "user", "user", "model", "user", "model", "user"],
+        )
+        self.assertEqual(
+            [part.function_call.id for part in contents[1].parts if part.function_call],
+            ["resume-1", "skills-1"],
+        )
+        self.assertEqual(
+            [
+                part.function_response.id
+                for content in contents
+                for part in content.parts
+                if part.function_response
+            ],
+            ["resume-1", "skills-1", "resume-2"],
+        )
+        self.assertEqual(contents[1].parts[0].text, "I will inspect it.")
+        self.assertEqual(
+            contents[3].parts[0].function_response.response,
+            {"result": ["Python", "SQL"]},
+        )
+        self.assertEqual(contents[6].parts[0].function_call.args, {"path": "b.pdf"})
+        self.assertEqual(contents[7].parts[0].function_response.response, {"result": "not-json"})
+
+    def test_text_only_history_conversion_remains_unchanged(self) -> None:
+        fake_client = _FakeClient(
+            response=SimpleNamespace(
+                candidates=[],
+                model_version="gemini-test",
+                usage_metadata=None,
+            )
+        )
+        provider = GeminiProvider(client=fake_client)
+        provider.generate(
+            LLMRequest(
+                messages=[
+                    ChatMessage(role="system", content="Be concise."),
+                    ChatMessage(role="user", content="Hello."),
+                    ChatMessage(role="assistant", content="Hi."),
+                ]
+            )
+        )
+        contents = fake_client.models.calls[0]["contents"]
+        self.assertEqual([content.role for content in contents], ["user", "model"])
+        self.assertEqual(contents[0].parts[0].text, "Hello.")
+        self.assertEqual(contents[1].parts[0].text, "Hi.")
+
+    def test_tool_responses_require_a_valid_matching_call_id_and_name(self) -> None:
+        provider = GeminiProvider(client=_FakeClient())
+        cases = (
+            (None, "lookup", "non-empty tool_call_id"),
+            ("", "lookup", "non-empty tool_call_id"),
+            ("unknown", "lookup", "no preceding assistant function call"),
+            ("call-1", "different", "but its assistant call names 'lookup'"),
+        )
+        for response_id, response_name, expected_error in cases:
+            with self.subTest(response_id=response_id, response_name=response_name):
+                request = LLMRequest(
+                    messages=[
+                        ChatMessage(
+                            role="assistant",
+                            content="",
+                            tool_calls=[
+                                {
+                                    "call_id": "call-1",
+                                    "name": "lookup",
+                                    "arguments": {},
+                                }
+                            ],
+                        ),
+                        ChatMessage(
+                            role="tool",
+                            content='{"ok": true}',
+                            tool_name=response_name,
+                            tool_call_id=response_id,
+                        ),
+                    ]
+                )
+                with self.assertRaisesRegex(LLMConfigurationError, expected_error):
+                    provider.generate(request)
+
+    def test_tool_calls_with_missing_ids_fail_pydantic_validation(self) -> None:
+        with self.assertRaises(ValidationError):
+            ChatMessage(
+                role="assistant",
+                content="",
+                tool_calls=[{"name": "lookup", "arguments": {}}],
+            )
+        with self.assertRaises(ValidationError):
+            ChatMessage(
+                role="assistant",
+                content="",
+                tool_calls=[{"call_id": " ", "name": "lookup", "arguments": {}}],
+            )
+
+    def test_gemini_response_function_call_without_id_is_rejected(self) -> None:
+        raw_response = SimpleNamespace(
+            candidates=[
+                SimpleNamespace(
+                    finish_reason=None,
+                    content=SimpleNamespace(
+                        parts=[
+                            SimpleNamespace(
+                                text=None,
+                                function_call=SimpleNamespace(
+                                    id=None,
+                                    name="lookup",
+                                    args={},
+                                ),
+                            )
+                        ]
+                    ),
+                )
+            ],
+            model_version="gemini-test",
+            usage_metadata=None,
+        )
+        provider = GeminiProvider(client=_FakeClient(response=raw_response))
+        with self.assertRaisesRegex(LLMConfigurationError, "did not include a call ID"):
+            provider.generate(LLMRequest(messages=[ChatMessage(role="user", content="Look up.")]))
 
     def test_only_system_messages_raises_configuration_error(self) -> None:
         provider = GeminiProvider(client=_FakeClient())
