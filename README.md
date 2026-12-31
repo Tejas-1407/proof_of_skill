@@ -1,6 +1,6 @@
 # Proof-of-Skill
 
-# Live Demo 
+Live Demo 
 Try Proof-of-Skill on streamlit: [Open the live application](https://proof-of-skill.streamlit.app)
 Explore resume analysis, job-description matching, evidence-based skill intelligence, AI career assistance, and preparation roadmaps.
 
