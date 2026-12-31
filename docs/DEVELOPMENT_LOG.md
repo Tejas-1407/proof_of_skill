@@ -34,10 +34,17 @@ This log records implemented repository milestones. Roadmap items are listed as 
 - Commit `f8e5edc` added shared `ToolCall` validation and `ChatMessage.tool_calls` for structured assistant tool-call history.
 - Preserved `LLMToolCall` and its existing import from `src.models.llm`.
 - Added multi-call and JSON round-trip tests.
-- Gemini history conversion and orchestration remain pending.
+- Gemini history conversion and orchestration remained pending after Stage 1.
+
+## Milestone 4, Stage 2: Gemini conversation history pairing
+
+- Commit `ceaf244` serializes assistant tool calls and tool responses as Gemini function-call/response parts, preserving call IDs, names, arguments, and message order.
+- Rejects missing, unmatched, or mismatched call IDs/names instead of inventing pairings; Gemini responses without call IDs are rejected.
+- Added mocked SDK tests for single/multiple calls, multi-turn ordering, mixed text, response payloads, and invalid IDs. No live API calls are tested.
+- The provider conversion is implemented, but orchestration and automated tool execution remain pending.
 
 ## Current verified status
 
-- HEAD: `f8e5edca957822f491eb570f924b28de89aa9da6`.
-- Full suite: 94 tests passed using `.venv/bin/python -m unittest discover -s tests -v`.
-- OCR, conversational orchestration, Gemini multi-turn call pairing, UI, deployment, and labeled evaluation are not implemented.
+- HEAD: `ceaf244f57eee36e54e62add8384709c2fe04946`.
+- Full suite: 99 tests passed using `.venv/bin/python -m unittest discover -s tests -v`.
+- OCR, conversational orchestration, automated tool execution, UI, deployment, and labeled evaluation are not implemented.

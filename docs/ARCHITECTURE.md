@@ -16,11 +16,13 @@ flowchart TD
     M --> R["MatchingResult + SkillEvidence"]
     R --> T
     LLMReq["LLMRequest"] --> P["LLMProvider"]
+    H["ChatMessage tool-call history"] --> LLMReq
     P --> Mock["MockLLMProvider"]
     P --> Gemini["GeminiProvider"]
+    Gemini --> GC["Gemini function_call / function_response content"]
 ```
 
-The LLM-provider path is not connected to an orchestrator or application entry point.
+The LLM-provider path is not connected to an orchestrator or application entry point. Gemini history conversion is implemented, but no turn loop executes returned tool calls.
 
 ## Implemented modules
 
@@ -37,7 +39,7 @@ The LLM-provider path is not connected to an orchestrator or application entry p
 
 ## Conversation tool-call status
 
-`ChatMessage` can now store multiple structured assistant tool calls. Tool responses remain messages with `role="tool"`, `tool_name`, and `tool_call_id`. This model change was committed in Stage 1. `GeminiProvider` has not yet been updated to serialize those assistant calls into Gemini `function_call` parts; therefore end-to-end multi-turn function calling is not implemented.
+`ChatMessage` stores multiple structured assistant tool calls. Tool responses remain messages with `role="tool"`, `tool_name`, and `tool_call_id`. `GeminiProvider` converts assistant calls and tool responses to Gemini function-call/response parts, preserving order, names, arguments, and IDs. It rejects missing, unmatched, or name-mismatched IDs rather than fabricating pairings. This is history conversion only: there is no orchestrator to execute calls or run a complete conversational tool loop.
 
 ## Data models
 

@@ -8,9 +8,9 @@ Proof-of-Skill is a Python project for structuring resume and job-description da
 - **Resume Information Extractor:** deterministically extracts contact fields, skills, education, experience, projects, certifications, and source pages.
 - **Job Description Analyser:** extracts title/company, requirements, preferred skills, responsibilities, and qualifications.
 - **Skill Matching Engine:** reports mandatory/preferred coverage, missing skills, and matching evidence.
-- **Agent foundations:** state, validated career tool registry, provider-neutral LLM models, offline mock, Gemini adapter, and structured assistant tool-call history.
+- **Agent foundations:** state, validated career tool registry, provider-neutral LLM models, offline mock, and Gemini adapter. Gemini history conversion preserves structured assistant calls and paired tool responses with their IDs.
 
-There is not yet an orchestrator, usable UI, or end-to-end conversational assistant. Streamlit is a listed dependency only. Gemini adapter tests use mocked clients; no live API integration is exercised. Matching scores are skill-coverage measures, not hiring probabilities. No labeled evaluation dataset exists.
+There is not yet an orchestrator, usable UI, or end-to-end conversational assistant; the provider adapter does not execute tools. Streamlit is a listed dependency only. Gemini adapter tests use mocked clients; no live API integration is exercised. Matching scores are skill-coverage measures, not hiring probabilities. No labeled evaluation dataset exists.
 
 ## Quick start on Debian/Linux
 
@@ -27,7 +27,7 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-Run the 94 unit tests:
+Run the 99 unit tests:
 
 ```bash
 .venv/bin/python -m unittest discover -s tests -v
@@ -57,8 +57,11 @@ print(profile.model_dump_json(indent=2))
 ## Project structure
 
 ```text
-src/parsers/   PDF parsing and deterministic information extraction
-src/models/    Pydantic candidate profile models
+src/agents/    LLM provider protocol, mock, and Gemini adapter
+src/models/    Candidate, job, matching, agent, and LLM data models
+src/parsers/   PDF parsing and deterministic resume/JD extraction
+src/services/  Deterministic skill matching
+src/tools/     Validated career tool registry
 tests/         unittest suites
-docs/          Technical documentation
+docs/          Technical documentation and handoff
 ```

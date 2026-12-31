@@ -10,11 +10,11 @@ Proof-of-Skill is intended to help a candidate understand how their resume evide
 - **Resume information extraction:** extracts contact fields, skills, education, experience, projects, certifications, and page references using deterministic regexes and section heuristics.
 - **Job description analysis:** extracts title/company, mandatory and preferred skills, responsibilities, qualifications, and original text using heading aliases and a finite technology vocabulary.
 - **Skill matching:** compares mandatory and preferred skills separately, reports missing skills, calculates coverage, and records matching evidence from candidate skill lists, projects, and experience.
-- **Agent foundations:** Pydantic state/conversation models, validated deterministic career tools, an LLM provider protocol, an offline mock, a Gemini adapter, and structured assistant tool-call history.
+- **Agent foundations:** Pydantic state/conversation models, validated deterministic career tools, an LLM provider protocol, an offline mock, and a Gemini adapter. The adapter serializes structured assistant calls and matching tool responses while preserving IDs and rejecting malformed pairings.
 
 ## Not implemented
 
-- Conversational orchestration, prompts, evidence-grounded response generation, and multi-turn tool execution
+- Conversational orchestration, prompts, evidence-grounded response generation, and automated tool execution
 - OCR, Streamlit UI, deployment, persistence, authentication, or machine-learning/semantic matching
 - Hiring-probability prediction
 

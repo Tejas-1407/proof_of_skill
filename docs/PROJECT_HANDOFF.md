@@ -34,8 +34,11 @@ flowchart TD
     Tools --> RP
     Tools --> JP
     Tools --> SM
-    LLM["LLMProvider protocol"] --> Gemini["GeminiProvider"]
+    History["ChatMessage tool-call history"] --> Request["LLMRequest"]
+    Request --> LLM["LLMProvider protocol"]
+    LLM --> Gemini["GeminiProvider"]
     LLM --> Mock["MockLLMProvider"]
+    Gemini --> GeminiContent["Gemini function_call / function_response content"]
 ```
 
 ### Implemented modules
@@ -47,7 +50,7 @@ flowchart TD
 - **Models — `src/models/`:** Pydantic v2 schemas for candidate and job data, matching evidence/results, agent state, chat messages, normalized tool calls, and LLM requests/responses.
 - **Career tools — `src/tools/career_tools.py`:** a validated in-process `ToolRegistry` exposes `analyze_resume`, `analyze_job_description`, and `match_skills`; handlers update `AgentState` and record tool execution results.
 - **Agent state — `src/models/agent.py`:** in-memory, serializable conversation/tool history, candidate/job state, warnings, and version-bound matching results. Updating either input invalidates the stored match.
-- **LLM provider layer — `src/agents/`:** provider protocol/error types, a scripted offline mock, and a Google Gemini SDK adapter. Gemini request/response conversion, tool declaration conversion, usage normalization, and API error normalization are implemented. No orchestrator currently calls the provider.
+- **LLM provider layer — `src/agents/`:** provider protocol/error types, a scripted offline mock, and a Google Gemini SDK adapter. The adapter converts normalized requests/responses, tool declarations, and structured assistant/tool history; it preserves call IDs and rejects missing or mismatched pairings. No orchestrator currently calls the provider.
 - **Conversation tool-call model — `src/models/tool_call.py`:** shared JSON-validated `ToolCall`; `ChatMessage.tool_calls` can hold multiple structured assistant calls. `LLMToolCall` remains available from `src.models.llm` as a compatibility subclass.
 
 ### Data flow
@@ -62,7 +65,7 @@ and independently:
 
 The matcher consumes `CandidateProfile` and `JobDescription`, then the career-tool handlers can store those objects and the `MatchingResult` in `AgentState`. The Gemini adapter accepts normalized `LLMRequest` objects and returns `LLMResponse`; it is not wired into a turn loop, UI, or the deterministic path.
 
-Assistant messages can now persist structured calls in conversation history, but provider serialization and tool execution in a conversational loop are not implemented.
+Assistant messages can persist structured calls in conversation history, and Gemini history conversion is implemented. Tool execution in a conversational loop is not implemented.
 
 ## 3. Technology Stack
 
@@ -88,6 +91,7 @@ The recent Git history records these implementation milestones:
 - **Agent state and career tool registry:** versioned state invalidation, validated tool inputs, audit records, and three deterministic registered tools.
 - **LLM provider layer:** provider-independent request/response models and protocol, offline mock provider, and Gemini adapter with mocked-client tests.
 - **Milestone 4, Stage 1:** shared validated tool-call model and structured `ChatMessage` tool-call history; existing `LLMToolCall` import preserved.
+- **Milestone 4, Stage 2:** Gemini serializes assistant function calls and corresponding tool responses with original IDs and ordering. Missing IDs, unmatched responses, name mismatches, and incomplete histories are rejected; Gemini response calls without IDs are not assigned synthetic IDs.
 
 These are completed modules, not a completed end-to-end career-coaching agent.
 
@@ -101,9 +105,9 @@ These are completed modules, not a completed end-to-end career-coaching agent.
 ## 6. Current Implementation Status
 
 - **Git branch:** `master`
-- **HEAD:** `f8e5edca957822f491eb570f924b28de89aa9da6` — `feat: add structured conversation tool calls`
-- **Status:** worktree was clean when synchronization began. This documentation update leaves uncommitted documentation changes; source and tests are not modified.
-- **Tests:** **94 tests pass** with:
+- **HEAD:** `ceaf244f57eee36e54e62add8384709c2fe04946` — `fix: preserve Gemini function call history`
+- **Status:** worktree was clean before this documentation synchronization; documentation updates are uncommitted, with no source or test changes.
+- **Tests:** **99 tests pass** at the verified HEAD with:
 
   ```bash
   .venv/bin/python -m unittest discover -s tests -v
@@ -111,7 +115,7 @@ These are completed modules, not a completed end-to-end career-coaching agent.
 
 - **Current entry point/UI:** root `app.py` is zero bytes. There is no usable UI or application startup flow.
 - **Live LLM use:** Gemini adapter exists, but tests use fake clients; there is no integrated agent loop and no live API validation in the test suite.
-- **Documentation:** README and project docs are being synchronized to this HEAD; the implementation and tests remain the source of truth.
+- **Documentation:** this synchronization updates the project docs to reflect Stage 2; the implementation and tests remain the source of truth.
 
 ### Known limitations and technical issues
 
@@ -121,20 +125,21 @@ These are completed modules, not a completed end-to-end career-coaching agent.
 - Matching uses exact normalized names plus limited aliases and bounded phrase checks. It does not infer related skills, proficiency, recency, or experience quality.
 - Technical-skill source pages are field-level (`field_pages["technical_skills"]`), not a page attribution for each individual skill. Project/experience evidence uses the containing entry's source pages; descriptions are retained as line-level text evidence.
 - Scores quantify extracted skill coverage only. They are not calibrated against hiring outcomes and do not predict hiring probability.
-- `ChatMessage` now stores structured assistant `tool_calls`, but `GeminiProvider._build_contents_and_system_instruction()` still maps assistant messages as text only and does not serialize those calls as Gemini function-call parts. Multi-turn function-call/function-response pairing is not complete or covered end to end.
+- Gemini history conversion preserves structured assistant calls and response IDs, validates names/pairings, and rejects incomplete histories. The provider does not execute calls; orchestration is still required for end-to-end multi-turn interaction.
+- Gemini tests use mocked clients only. A missing function-call ID in an API response is explicitly rejected, so live Gemini behavior and compatibility with actual API responses still need validation.
 - `.env.example` documents `GEMINI_API_KEY` and `GEMINI_MODEL`, but inspected source reads environment variables with `os.getenv`; no automatic `.env` loading was found. Export variables in the process environment unless a loader is deliberately added.
 - No benchmark dataset, labeled evaluation, production deployment, persistence layer, or authentication is present.
 
 ## 7. Pending Work
 
-1. **Immediate next task — Milestone 4, Stage 2:** update `GeminiProvider` to serialize assistant `ChatMessage.tool_calls` into Gemini function-call parts and preserve call IDs/order when serializing tool responses. Add offline mocked-client tests for one and multiple calls and request-history round trips.
-2. **Orchestration and evidence grounding:** implement a bounded plain-Python turn loop using `LLMProvider` and `ToolRegistry`, with explicit tool allowlists, privacy-minimized tool results, missing/partial-input handling, and evidence-grounded responses. Do not expose arbitrary local resume paths to the model.
-3. **Evidence provenance:** retain more precise provenance for individual skills and extracted evidence, not merely the overall technical-skills field or containing entry pages.
-4. **JD skill vocabulary and aliases:** improve the finite recognized skill vocabulary with focused false-positive/false-negative tests.
+1. **Immediate next task — Milestone 4, Stage 3:** implement a bounded plain-Python orchestration loop using `LLMProvider`, `AgentState`, and `ToolRegistry`. Validate every returned call through the registry, cap tool-call iterations, pair each tool response with the original call ID, and test the full flow offline with `MockLLMProvider`.
+2. **Evidence grounding and privacy:** minimize resume data sent to the provider; ground explanations in matching results/evidence and preserve page references. Handle missing, empty, scanned, and partially extracted resumes without claiming unsupported evidence; never expose arbitrary local paths to the model.
+3. **Evidence provenance:** improve per-skill provenance beyond field-level technical-skill pages and containing-entry page references.
+4. **JD skill vocabulary and aliases:** improve the finite recognized vocabulary with focused false-positive/false-negative tests.
 5. **UI integration:** decide whether to create a Streamlit UI; the dependency exists but `app.py` is empty.
 6. **Evaluation:** create a labeled dataset and measures before claiming extraction or matching accuracy.
 
-Items above are pending recommendations/roadmap, not implemented behavior.
+Items above are pending recommendations/roadmap, not implemented behavior. Gemini request-history conversion is completed; tool execution and orchestration are not.
 
 ## 8. Development Environment
 
