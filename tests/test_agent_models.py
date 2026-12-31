@@ -18,6 +18,7 @@ from src.models.agent import (
 from src.models.candidate import CandidateProfile
 from src.models.job_description import JobDescription
 from src.models.matching import MatchingResult, SkillEvidence
+from src.models.tool_call import ToolCall
 
 
 class TestAgentModels(unittest.TestCase):
@@ -77,12 +78,60 @@ class TestAgentModels(unittest.TestCase):
     def test_chat_message_defaults_and_validation(self) -> None:
         msg = ChatMessage(role="user", content="  How well do I match?  ")
         self.assertEqual(msg.content, "How well do I match?")
+        self.assertEqual(msg.tool_calls, [])
         self.assertIsNone(msg.tool_name)
         self.assertIsNone(msg.tool_call_id)
         self.assertEqual(msg.timestamp.tzinfo, timezone.utc)
 
         with self.assertRaises(ValidationError):
             ChatMessage(role="invalid", content="hi")  # type: ignore[arg-type]
+
+    def test_assistant_message_round_trips_multiple_tool_calls(self) -> None:
+        message = ChatMessage(
+            role="assistant",
+            content="I will inspect the profile and job.",
+            tool_calls=[
+                ToolCall(
+                    call_id="call_resume",
+                    name="analyze_resume",
+                    arguments={"file_path": "resume.pdf"},
+                ),
+                ToolCall(
+                    call_id="call_job",
+                    name="analyze_job_description",
+                    arguments={"text": "Requirements: Python"},
+                ),
+            ],
+        )
+
+        restored = ChatMessage.model_validate_json(message.model_dump_json())
+
+        self.assertEqual(restored, message)
+        self.assertEqual(
+            [call.call_id for call in restored.tool_calls],
+            ["call_resume", "call_job"],
+        )
+        self.assertEqual(restored.tool_calls[1].arguments, {"text": "Requirements: Python"})
+
+    def test_chat_message_tool_call_arguments_require_json_values(self) -> None:
+        with self.assertRaises(ValidationError):
+            ToolCall(
+                call_id="call_invalid",
+                name="match_skills",
+                arguments={"unsupported": object()},
+            )
+
+    def test_tool_response_metadata_remains_compatible(self) -> None:
+        message = ChatMessage(
+            role="tool",
+            content='{"ok": true}',
+            tool_name="match_skills",
+            tool_call_id="call_match",
+        )
+
+        self.assertEqual(message.tool_calls, [])
+        self.assertEqual(message.tool_name, "match_skills")
+        self.assertEqual(message.tool_call_id, "call_match")
 
     def test_tool_execution_record_defaults(self) -> None:
         ok_record = ToolExecutionRecord(

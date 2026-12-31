@@ -15,6 +15,7 @@ from src.models.llm import (
     LLMToolSpec,
     LLMUsage,
 )
+from src.models.tool_call import ToolCall
 
 
 class TestLLMModels(unittest.TestCase):
@@ -47,6 +48,12 @@ class TestLLMModels(unittest.TestCase):
                 name="analyze_resume",
                 arguments={"bad": object()},
             )
+
+    def test_existing_llm_tool_call_import_is_compatible_with_shared_model(self) -> None:
+        call = LLMToolCall(call_id="call_1", name="match_skills", arguments={})
+
+        self.assertIsInstance(call, ToolCall)
+        self.assertEqual(LLMToolCall.model_validate_json(call.model_dump_json()), call)
 
     def test_model_config_strict_validation(self) -> None:
         config = LLMModelConfig(temperature=0.2, max_output_tokens=512, top_p=0.9)

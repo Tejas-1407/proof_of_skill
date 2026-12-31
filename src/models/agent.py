@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.models.candidate import CandidateProfile
 from src.models.job_description import JobDescription
 from src.models.matching import MatchingResult, SkillEvidence
+from src.models.tool_call import ToolCall
 
 
 class ResumeParseSummary(BaseModel):
@@ -35,6 +36,7 @@ class ChatMessage(BaseModel):
 
     role: Literal["system", "user", "assistant", "tool"]
     content: str
+    tool_calls: list[ToolCall] = Field(default_factory=list)
     tool_name: str | None = None
     tool_call_id: str | None = None
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
