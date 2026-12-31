@@ -1,5 +1,9 @@
 # Proof-of-Skill
 
+# Live Demo 
+Try Proof-of-Skill on streamlit: [Open the live application](https://proof-of-skill.streamlit.app)
+Explore resume analysis, job-description matching, evidence-based skill intelligence, AI career assistance, and preparation roadmaps.
+
 Proof-of-Skill is a candidate-first career intelligence application. It compares
 structured evidence extracted from a resume with requirements in a target job
 description, reports transparent skill coverage and gaps, and helps candidates
