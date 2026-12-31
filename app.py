@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import streamlit as st
 
-from src.agents.llm_provider import LLMConfigurationError
 from src.models.agent import AgentState
 from src.models.matching import SkillMatch
 from src.services.app_helpers import (
@@ -162,13 +161,12 @@ def main() -> None:
             "Generate explanation",
             disabled=not consent or not question.strip(),
         ):
-            try:
-                response = generate_match_explanation(
-                    user_message=question,
-                    state=state,
-                    registry=registry,
-                )
-            except LLMConfigurationError:
+            response = generate_match_explanation(
+                user_message=question,
+                state=state,
+                registry=registry,
+            )
+            if response is None:
                 st.warning(
                     "Gemini is not configured. Set GEMINI_API_KEY in the process "
                     "environment; deterministic analysis remains available."

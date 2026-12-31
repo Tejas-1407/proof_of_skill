@@ -11,7 +11,6 @@ from unittest import mock
 import pymupdf
 from streamlit.testing.v1 import AppTest
 
-from src.agents.llm_provider import LLMConfigurationError
 from src.agents.mock_provider import MockLLMProvider
 from src.models.agent import AgentState, ChatMessage
 from src.models.candidate import CandidateProfile
@@ -289,6 +288,7 @@ class TestApplicationHelpers(unittest.TestCase):
     def test_deterministic_analysis_does_not_construct_gemini_without_credentials(self) -> None:
         with (
             mock.patch.dict(os.environ, {}, clear=True),
+            mock.patch("dotenv.load_dotenv") as load_dotenv,
             mock.patch("src.agents.gemini_provider.GeminiProvider") as gemini,
         ):
             update = self._process(
@@ -300,15 +300,52 @@ class TestApplicationHelpers(unittest.TestCase):
         self.assertTrue(update.matching_result.ok)
         self.assertTrue(self.state.is_match_current)
         gemini.assert_not_called()
+        load_dotenv.assert_not_called()
 
-    def test_gemini_configuration_is_checked_only_when_explanation_is_requested(self) -> None:
-        with mock.patch.dict(os.environ, {}, clear=True):
-            with self.assertRaises(LLMConfigurationError):
-                generate_match_explanation(
-                    user_message="Explain the match.",
-                    state=self.state,
-                    registry=self.registry,
-                )
+    def test_missing_gemini_credentials_return_no_explanation(self) -> None:
+        with (
+            mock.patch.dict(os.environ, {}, clear=True),
+            mock.patch("dotenv.load_dotenv"),
+        ):
+            response = generate_match_explanation(
+                user_message="Explain the match.",
+                state=self.state,
+                registry=self.registry,
+            )
+
+        self.assertIsNone(response)
+
+    def test_dotenv_loads_before_lazy_gemini_construction(self) -> None:
+        events: list[str] = []
+        provider = MockLLMProvider(
+            [LLMResponse(text="Grounded explanation.", provider="mock", model="test")]
+        )
+
+        def load_environment() -> None:
+            events.append("load_dotenv")
+
+        def construct_provider():
+            events.append("GeminiProvider")
+            return provider
+
+        with (
+            mock.patch("dotenv.load_dotenv", side_effect=load_environment) as load_dotenv,
+            mock.patch(
+                "src.agents.gemini_provider.GeminiProvider",
+                side_effect=construct_provider,
+            ) as gemini,
+        ):
+            response = generate_match_explanation(
+                user_message="Explain the match.",
+                state=self.state,
+                registry=self.registry,
+            )
+
+        self.assertEqual(events, ["load_dotenv", "GeminiProvider"])
+        load_dotenv.assert_called_once_with()
+        gemini.assert_called_once_with()
+        self.assertIsNotNone(response)
+        self.assertEqual(response.answer, "Grounded explanation.")
 
     def test_optional_explanation_uses_mock_provider_and_no_llm_tools(self) -> None:
         state = AgentState()

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from src.agents.llm_provider import LLMProvider
+from src.agents.llm_provider import LLMConfigurationError, LLMProvider
 from src.agents.orchestrator import CareerOrchestrator
 from src.models.agent import AgentResponse, AgentState
 from src.tools.career_tools import ToolRegistry, ToolResult, create_default_tool_registry
@@ -172,12 +172,17 @@ def generate_match_explanation(
     state: AgentState,
     registry: ToolRegistry,
     provider: LLMProvider | None = None,
-) -> AgentResponse:
-    """Generate an optional explanation without allowing the LLM to call tools."""
+) -> AgentResponse | None:
+    """Generate an optional explanation, or return None if Gemini is unconfigured."""
     if provider is None:
+        from dotenv import load_dotenv
         from src.agents.gemini_provider import GeminiProvider
 
-        provider = GeminiProvider()
+        load_dotenv()
+        try:
+            provider = GeminiProvider()
+        except LLMConfigurationError:
+            return None
     orchestrator = CareerOrchestrator(
         provider,
         registry,

@@ -2,7 +2,7 @@
 
 ## Current test status
 
-At HEAD `190fdba4f51dbd42e0fc75d8828a2bddaf3ff517` plus the uncommitted Stage 4 application changes, the full `unittest` suite ran **138 tests: all passed**.
+At HEAD `ea3c77a52d6efbc9af38cc3119047c2380fff0ff`, the full `unittest` suite ran **138 tests: all passed**.
 
 ```bash
 .venv/bin/python -m unittest discover -s tests -v

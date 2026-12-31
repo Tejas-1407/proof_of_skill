@@ -128,9 +128,9 @@ These are completed modules, not a completed end-to-end career-coaching agent.
 ## 6. Current Implementation Status
 
 - **Git branch:** `master`
-- **HEAD:** `190fdba4f51dbd42e0fc75d8828a2bddaf3ff517` — `docs: synchronize project status after orchestrator`
-- **Status:** Stage 4 application, tests, and documentation are uncommitted; no commit was created.
-- **Tests:** **138 tests pass** with the current Stage 4 worktree using:
+- **HEAD:** `ea3c77a52d6efbc9af38cc3119047c2380fff0ff` — `feat: integrate Streamlit application interface`
+- **Status:** Stage 4 is committed. The current worktree also contains uncommitted lazy `.env` loading changes in `app.py`, `src/services/app_helpers.py`, and `tests/test_app.py`, along with documentation edits. An untracked `.agents/` directory remains untouched.
+- **Tests:** **139 tests pass** with the current worktree using:
 
   ```bash
   .venv/bin/python -m unittest discover -s tests -v
@@ -138,7 +138,8 @@ These are completed modules, not a completed end-to-end career-coaching agent.
 
 - **Current entry point/UI:** root `app.py` is a Streamlit UI. Launch from the repository root with `.venv/bin/streamlit run app.py`.
 - **Live LLM use:** Gemini explanations are optional and consent-gated; tests use `MockLLMProvider`/fake clients, with no live API validation.
-- **Deterministic operation:** resume/JD analysis and matching run without a Gemini API key. Gemini imports/construction occur only when an explanation is requested.
+- **Deterministic operation:** resume/JD analysis and matching neither load `.env` nor require Gemini credentials. The optional explanation path lazily loads the repository-root `.env` with `python-dotenv` and constructs Gemini only when an explanation is requested; this does not occur at application startup.
+- **UI test coverage:** app startup is exercised with `AppTest`; upload replacement/removal, JD invalidation, and parser statuses are covered through the Streamlit-free helper tests. No browser-level journey or live Gemini test is present.
 - **Documentation:** Stage 4 is documented in the README, architecture, context, stack, development log, evaluation, and this handoff.
 
 ### Known limitations and technical issues
@@ -151,19 +152,21 @@ These are completed modules, not a completed end-to-end career-coaching agent.
 - Scores quantify extracted skill coverage only. They are not calibrated against hiring outcomes and do not predict hiring probability.
 - The orchestrator's prompt instructs the LLM to ground claims in verified tool/state data, but generated claims are not independently validated. There are no dedicated structured preparation-roadmap or interview-question tools/models.
 - Custom observation serializers are trusted projections and must be reviewed to avoid exposing sensitive data. Original allowed-tool arguments are retained in conversation/audit history; downstream persistence and UI must treat that state as sensitive.
+- The resume tool audit entry retains the temporary upload path in in-memory `AgentState.tool_history` after the actual temporary PDF has been deleted. That history is not part of the orchestrator's compact Gemini context, but should be redacted before adding persistence.
 - State rollback covers `AgentState`, not external side effects a custom tool handler may perform before failing.
 - Gemini tests use mocked clients only. A missing function-call ID in an API response is explicitly rejected, so live Gemini behavior and compatibility with actual API responses still need validation.
-- `.env.example` documents `GEMINI_API_KEY` and `GEMINI_MODEL`, but inspected source reads environment variables with `os.getenv`; no automatic `.env` loading was found. Export variables in the process environment unless a loader is deliberately added.
+- For optional Gemini explanations, `src/services/app_helpers.py` loads the repository-root `.env` with `python-dotenv` only after an explanation is requested. It is not loaded at startup; process environment values take precedence. Deterministic analysis is independent of `.env` and Gemini credentials.
 - No benchmark dataset, labeled evaluation, production deployment, persistence layer, or authentication is present.
 
 ## 7. Pending Work
 
 1. **Immediate next task — career-preparation scope:** define and implement evidence-grounded preparation-roadmap/interview-question behavior; these currently have no dedicated tool, structured model, or tested contract.
-2. **Privacy and persistence:** decide how `AgentState`, candidate PII, original tool arguments, and conversation history should be persisted, redacted, and expired.
+2. **Privacy and persistence:** decide how `AgentState`, candidate PII, original tool arguments (including temporary upload paths), and conversation history should be persisted, redacted, and expired.
 3. **Evidence provenance:** improve per-skill provenance beyond field-level technical-skill pages and containing-entry page references.
 4. **JD skill vocabulary and aliases:** improve the finite recognized vocabulary with focused false-positive/false-negative tests.
-5. **Live provider validation:** validate Gemini behavior and function-call ID compatibility in a controlled environment.
-6. **Evaluation:** create a labeled dataset and measures before claiming extraction or matching accuracy.
+5. **End-to-end UI validation:** add browser/AppTest coverage for actual upload, replacement/removal, input edits, and consent-gated explanation flow.
+6. **Live provider validation:** validate Gemini behavior and function-call ID compatibility in a controlled environment.
+7. **Evaluation:** create a labeled dataset and measures before claiming extraction or matching accuracy.
 
 Items above are pending recommendations/roadmap, not implemented behavior.
 
@@ -195,14 +198,14 @@ Open the repository folder in VS Code and select `.venv/bin/python` as the Pytho
 
 ### Gemini configuration
 
-`.env.example` is a placeholder; it contains no key. For a local shell session, set variables without placing secrets in source control:
+`.env.example` is a placeholder; it contains no key. The optional Gemini explanation path loads the repository-root `.env` lazily when requested; alternatively, set variables in the process environment:
 
 ```bash
 export GEMINI_API_KEY="<your-key>"
 export GEMINI_MODEL="gemini-2.5-flash"
 ```
 
-`GEMINI_MODEL` is optional in code and defaults to `gemini-2.5-flash`. `GEMINI_API_KEY` is required when constructing a real Gemini client unless a client is injected. Never paste a real key into documentation, tests, logs, or commits. `.env` files are ignored by Git, but the current application code does not automatically load them.
+`GEMINI_MODEL` is optional in code and defaults to `gemini-2.5-flash`. `GEMINI_API_KEY` is required when constructing a real Gemini client unless a client is injected. Deterministic resume and job analysis do not need either value. Never paste a real key into documentation, tests, logs, or commits. `.env` files are ignored by Git.
 
 ## 9. Instructions for Future AI Agents
 

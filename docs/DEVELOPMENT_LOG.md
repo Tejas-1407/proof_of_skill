@@ -53,6 +53,7 @@ This log records implemented repository milestones. Roadmap items are listed as 
 
 ## Milestone 4, Stage 4: application integration
 
+- Commit `ea3c77a` adds the Streamlit application interface and integration workflow.
 - Added a Streamlit UI that collects a resume PDF and job-description text, displays extraction status, deterministic coverage, missing skills, and evidence page references.
 - Added Streamlit-free helpers that route parsing and matching through `ToolRegistry`, stage uploads in temporary PDF files with `finally` cleanup, fingerprint uploads, and invalidate stale results/messages when either input changes or a resume is removed.
 - Added an optional, consent-gated Gemini explanation path through `CareerOrchestrator` with `allowed_tools=[]`; Gemini is constructed only when an explanation is requested. Deterministic processing does not require API credentials.
@@ -60,6 +61,7 @@ This log records implemented repository milestones. Roadmap items are listed as 
 
 ## Current verified status
 
-- HEAD: `190fdba4f51dbd42e0fc75d8828a2bddaf3ff517` (`docs: synchronize project status after orchestrator`); Stage 4 changes are uncommitted.
+- HEAD: `ea3c77a52d6efbc9af38cc3119047c2380fff0ff` (`feat: integrate Streamlit application interface`).
 - Full suite: **138 tests passed** with `.venv/bin/python -m unittest discover -s tests -v`.
+- The worktree had an untracked `.agents/` directory at inspection; it was not modified.
 - OCR, deployment, persistence, authentication, dedicated roadmap/interview features, and labeled evaluation are not implemented.
