@@ -386,10 +386,10 @@ class TestApplicationHelpers(unittest.TestCase):
 
 
 class TestStreamlitApplication(unittest.TestCase):
-    def test_app_starts_without_gemini_credentials(self) -> None:
+    def test_app_starts_on_dashboard_without_gemini_credentials(self) -> None:
         app_path = Path(__file__).resolve().parents[1] / "app.py"
         with mock.patch.dict(os.environ, {}, clear=True):
             app = AppTest.from_file(str(app_path)).run()
 
         self.assertEqual(app.exception, [])
-        self.assertEqual(app.title[0].value, "Proof-of-Skill")
+        self.assertEqual(app.title[0].value, "Dashboard")

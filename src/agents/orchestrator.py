@@ -262,6 +262,15 @@ def _build_state_context(state: AgentState) -> str:
     return "Verified session state (JSON):\n" + _compact_json(context)
 
 
+def build_llm_system_instruction(
+    state: AgentState,
+    system_instruction: str = DEFAULT_SYSTEM_INSTRUCTION,
+) -> str:
+    """Build the authoritative, privacy-minimized system instruction for a state."""
+    resolved_instruction = system_instruction.strip() or DEFAULT_SYSTEM_INSTRUCTION
+    return f"{resolved_instruction}\n\n{_build_state_context(state)}"
+
+
 def _build_tool_observation(
     result: ToolResult,
     state: AgentState,
@@ -453,7 +462,7 @@ class CareerOrchestrator:
         ]
 
     def _effective_system_instruction(self, state: AgentState) -> str:
-        return f"{self._system_instruction}\n\n{_build_state_context(state)}"
+        return build_llm_system_instruction(state, self._system_instruction)
 
     def _fallback_response(
         self,

@@ -1,0 +1,95 @@
+"""Reusable Streamlit presentation components."""
+
+from __future__ import annotations
+
+import streamlit as st
+
+from src.models.matching import SkillMatch
+
+_STATUS_COLORS = {
+    "success": "green",
+    "partial": "orange",
+    "warning": "orange",
+    "scanned": "violet",
+    "empty": "gray",
+    "error": "red",
+    "failed": "red",
+    "explicit": "blue",
+    "contextual": "gray",
+    "project-derived": "violet",
+    "experience-derived": "violet",
+    "mandatory": "orange",
+    "preferred": "blue",
+    "ready": "green",
+    "pending": "gray",
+    "planned": "violet",
+    "info": "blue",
+    "unavailable": "gray",
+}
+
+
+def section_header(title: str, description: str | None = None) -> None:
+    """Render a consistent heading and optional supporting description."""
+    st.subheader(title)
+    if description:
+        st.caption(description)
+
+
+def status_badge(label: str, status: str) -> None:
+    """Render an accessible, color-coded status label."""
+    normalized_status = status.strip().casefold()
+    color = _STATUS_COLORS.get(normalized_status)
+    if color is None:
+        raise ValueError(f"Unsupported status for badge: {status!r}.")
+    display_status = status.replace("_", " ").title()
+    st.badge(f"{label}: {display_status}", color=color)
+
+
+def kpi_card(
+    label: str,
+    value: str | int | float | None,
+    *,
+    help_text: str | None = None,
+) -> None:
+    """Render a bordered metric card with a consistent label and value."""
+    st.metric(
+        label=label,
+        value="Not available" if value is None else value,
+        help=help_text,
+        border=True,
+    )
+
+
+def evidence_card(match: SkillMatch) -> None:
+    """Render one matched skill and its supporting evidence in a bordered card."""
+    with st.container(border=True):
+        st.caption("Required skill")
+        st.text(match.required_skill)
+        st.caption(f"Matched candidate term: {match.matched_candidate_skill}")
+        if match.explicit_technical_skill:
+            status_badge("Evidence type", "explicit")
+        if match.project_evidence:
+            status_badge("Evidence type", "project-derived")
+        if match.experience_evidence:
+            status_badge("Evidence type", "experience-derived")
+        if not (
+            match.explicit_technical_skill
+            or match.project_evidence
+            or match.experience_evidence
+        ):
+            status_badge("Evidence type", "contextual")
+
+        if not match.evidence:
+            st.caption("No evidence details are available.")
+            return
+
+        for evidence in match.evidence:
+            source = evidence.source.replace("_", " ").title()
+            pages = ", ".join(str(page) for page in evidence.source_pages) or "not recorded"
+            st.caption(f"{source} · source page(s): {pages}")
+            st.write(evidence.text)
+
+
+def empty_state(title: str, message: str) -> None:
+    """Render an accessible prompt when a section has no data."""
+    st.info(f"**{title}**\n\n{message}")
