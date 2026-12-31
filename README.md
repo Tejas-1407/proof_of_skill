@@ -8,9 +8,9 @@ Proof-of-Skill is a Python project for structuring resume and job-description da
 - **Resume Information Extractor:** deterministically extracts contact fields, skills, education, experience, projects, certifications, and source pages.
 - **Job Description Analyser:** extracts title/company, requirements, preferred skills, responsibilities, and qualifications.
 - **Skill Matching Engine:** reports mandatory/preferred coverage, missing skills, and matching evidence.
-- **Agent foundations:** state, validated career tool registry, provider-neutral LLM models, offline mock, and Gemini adapter. Gemini history conversion preserves structured assistant calls and paired tool responses with their IDs.
+- **Agent orchestration:** `CareerOrchestrator` connects session state, validated career tools, and the provider-neutral LLM interface. It bounds tool execution, preserves paired call history, limits resume-data exposure, and provides deterministic fallback responses.
 
-There is not yet an orchestrator, usable UI, or end-to-end conversational assistant; the provider adapter does not execute tools. Streamlit is a listed dependency only. Gemini adapter tests use mocked clients; no live API integration is exercised. Matching scores are skill-coverage measures, not hiring probabilities. No labeled evaluation dataset exists.
+There is not yet a usable UI or application startup flow. Resume parsing remains application-controlled, and the default LLM tool allowlist does not expose local resume paths. Streamlit is a listed dependency only. Gemini adapter tests use mocked clients; no live API integration is exercised. Matching scores are skill-coverage measures, not hiring probabilities. No labeled evaluation dataset exists.
 
 ## Quick start on Debian/Linux
 
@@ -27,7 +27,7 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-Run the 99 unit tests:
+Run the 125 unit tests:
 
 ```bash
 .venv/bin/python -m unittest discover -s tests -v

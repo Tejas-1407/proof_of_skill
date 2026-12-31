@@ -43,8 +43,16 @@ This log records implemented repository milestones. Roadmap items are listed as 
 - Added mocked SDK tests for single/multiple calls, multi-turn ordering, mixed text, response payloads, and invalid IDs. No live API calls are tested.
 - The provider conversion is implemented, but orchestration and automated tool execution remain pending.
 
+## Milestone 4, Stage 3: career orchestration
+
+- Commit `b9fd994` added `CareerOrchestrator`, connecting `AgentState`, `ToolRegistry`, and `LLMProvider` through a bounded plain-Python turn loop.
+- Default LLM tools are job-description analysis and skill matching; resume parsing remains application-controlled. Defaults cap execution at four tool-call rounds and eight calls per turn.
+- Added paired conversation history, Gemini-compatible ID checks, deterministic fallback responses, evidence citations from current matches, privacy-minimized observations, and per-batch `AgentState` rollback.
+- Added regression coverage for rollback, serialization failures, bounded strict-JSON observations, validation-error redaction, call-ID collisions, and offline tool flows.
+- No UI, persistent store, or live Gemini test was added.
+
 ## Current verified status
 
-- HEAD: `ceaf244f57eee36e54e62add8384709c2fe04946`.
-- Full suite: 99 tests passed using `.venv/bin/python -m unittest discover -s tests -v`.
-- OCR, conversational orchestration, automated tool execution, UI, deployment, and labeled evaluation are not implemented.
+- HEAD: `b9fd9943d43c2102b94c0173048639822fa2ce74`.
+- Full suite: 125 tests passed using `.venv/bin/python -m unittest discover -s tests -v`.
+- OCR, UI/application startup, deployment, persistence, and labeled evaluation are not implemented.
