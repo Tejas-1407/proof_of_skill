@@ -14,7 +14,7 @@ from src.agents.llm_provider import LLMAPIError, LLMConfigurationError
 from src.models.agent import ChatMessage
 from src.models.llm import LLMRequest, LLMResponse, LLMToolCall, LLMToolSpec, LLMUsage
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 _TRANSIENT_HTTP_CODES = frozenset({429, 500, 502, 503, 504})
 
 

@@ -202,10 +202,10 @@ Open the repository folder in VS Code and select `.venv/bin/python` as the Pytho
 
 ```bash
 export GEMINI_API_KEY="<your-key>"
-export GEMINI_MODEL="gemini-2.5-flash"
+export GEMINI_MODEL="gemini-3.5-flash-lite"
 ```
 
-`GEMINI_MODEL` is optional in code and defaults to `gemini-2.5-flash`. `GEMINI_API_KEY` is required when constructing a real Gemini client unless a client is injected. Deterministic resume and job analysis do not need either value. Never paste a real key into documentation, tests, logs, or commits. `.env` files are ignored by Git.
+`GEMINI_MODEL` is optional in code and defaults to `gemini-3.5-flash-lite`. `GEMINI_API_KEY` is required when constructing a real Gemini client unless a client is injected. Deterministic resume and job analysis do not need either value. Never paste a real key into documentation, tests, logs, or commits. `.env` files are ignored by Git.
 
 ## 9. Instructions for Future AI Agents
 

@@ -14,7 +14,7 @@
 
 ## Configuration
 
-`.env.example` names `GEMINI_API_KEY` and `GEMINI_MODEL`. When the user requests an optional Gemini explanation, `src/services/app_helpers.py` calls `python-dotenv`'s `load_dotenv()` immediately before constructing `GeminiProvider`; the default search loads the repository-root `.env`. This does not happen during application startup. Deterministic resume analysis and skill matching neither load `.env` nor require Gemini credentials. Existing process environment variables take precedence over `.env` values. Never put real credentials in source control. `GEMINI_MODEL` defaults in code to `gemini-2.5-flash`.
+`.env.example` names `GEMINI_API_KEY` and `GEMINI_MODEL`. When the user requests an optional Gemini explanation, `src/services/app_helpers.py` calls `python-dotenv`'s `load_dotenv()` immediately before constructing `GeminiProvider`; the default search loads the repository-root `.env`. This does not happen during application startup. Deterministic resume analysis and skill matching neither load `.env` nor require Gemini credentials. Existing process environment variables take precedence over `.env` values. Never put real credentials in source control. `GEMINI_MODEL` defaults in code to `gemini-3.5-flash-lite`.
 
 ## Testing
 

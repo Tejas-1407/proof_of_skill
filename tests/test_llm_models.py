@@ -81,7 +81,7 @@ class TestLLMModels(unittest.TestCase):
                     description="Run deterministic matching.",
                 )
             ],
-            config=LLMModelConfig(model="gemini-2.5-flash", temperature=0.0),
+            config=LLMModelConfig(model="gemini-3.5-flash-lite", temperature=0.0),
         )
         self.assertEqual(LLMRequest.model_validate_json(req.model_dump_json()), req)
 

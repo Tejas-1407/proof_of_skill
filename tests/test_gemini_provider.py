@@ -11,7 +11,7 @@ from google.genai import errors as genai_errors
 from google.genai import types
 from pydantic import ValidationError
 
-from src.agents.gemini_provider import DEFAULT_GEMINI_MODEL, GeminiProvider
+from src.agents.gemini_provider import GeminiProvider
 from src.agents.llm_provider import (
     LLMAPIError,
     LLMConfigurationError,
@@ -56,7 +56,7 @@ class TestGeminiProvider(unittest.TestCase):
     def test_default_model_reads_env_with_documented_fallback(self) -> None:
         with mock.patch.dict(os.environ, {}, clear=True):
             provider = GeminiProvider(client=_FakeClient())
-            self.assertEqual(provider.default_model, DEFAULT_GEMINI_MODEL)
+            self.assertEqual(provider.default_model, "gemini-3.5-flash-lite")
 
         with mock.patch.dict(os.environ, {"GEMINI_MODEL": "gemini-2.5-pro"}, clear=True):
             provider = GeminiProvider(client=_FakeClient())
@@ -72,7 +72,7 @@ class TestGeminiProvider(unittest.TestCase):
                     ),
                 )
             ],
-            model_version="gemini-2.5-flash-001",
+            model_version="gemini-3.5-flash-lite",
             usage_metadata=SimpleNamespace(
                 prompt_token_count=42,
                 candidates_token_count=12,
@@ -80,7 +80,7 @@ class TestGeminiProvider(unittest.TestCase):
             ),
         )
         fake_client = _FakeClient(response=raw_response)
-        provider = GeminiProvider(client=fake_client, model="gemini-2.5-flash")
+        provider = GeminiProvider(client=fake_client, model="gemini-3.5-flash-lite")
 
         request = LLMRequest(
             messages=[
@@ -111,7 +111,7 @@ class TestGeminiProvider(unittest.TestCase):
         result = provider.generate(request)
 
         self.assertEqual(result.provider, "gemini")
-        self.assertEqual(result.model, "gemini-2.5-flash-001")
+        self.assertEqual(result.model, "gemini-3.5-flash-lite")
         self.assertEqual(result.text, "Matched Python (page 1).")
         self.assertEqual(result.tool_calls, [])
         self.assertEqual(result.finish_reason, "STOP")
@@ -120,7 +120,7 @@ class TestGeminiProvider(unittest.TestCase):
         self.assertEqual(result.usage.total_tokens, 54)
 
         sent = fake_client.models.calls[0]
-        self.assertEqual(sent["model"], "gemini-2.5-flash")
+        self.assertEqual(sent["model"], "gemini-3.5-flash-lite")
         config = sent["config"]
         self.assertIsInstance(config, types.GenerateContentConfig)
         self.assertEqual(
@@ -162,7 +162,7 @@ class TestGeminiProvider(unittest.TestCase):
                     ),
                 )
             ],
-            model_version="gemini-2.5-flash",
+            model_version="gemini-3.5-flash-lite",
             usage_metadata=None,
         )
         fake_client = _FakeClient(response=raw_response)
