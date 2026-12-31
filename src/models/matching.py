@@ -20,6 +20,7 @@ class SkillEvidence(BaseModel):
     ]
     text: str
     source_pages: list[int] = Field(default_factory=list)
+    project_name: str | None = None
 
 
 class SkillMatch(BaseModel):

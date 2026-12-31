@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,7 +12,13 @@ import pymupdf
 
 from src.models.candidate import CandidateProfile
 from src.parsers.information_extractor import extract_candidate_info
-from src.parsers.resume_parser import ExtractionStatus, PageContent, ParsedResume, parse_resume
+from src.parsers.resume_parser import (
+    ExtractionStatus,
+    PageContent,
+    PageTable,
+    ParsedResume,
+    parse_resume,
+)
 
 
 def _make_parsed_resume(
@@ -343,6 +350,199 @@ Weather CLI | Go, Cobra
             ["Rendered 7-day forecasts in terminal tables."],
         )
 
+    def test_keeps_named_projects_separate_from_github_and_coursework(self) -> None:
+        page_1 = """PROJECTS
+Software Engineering Course Project
+OCEAS — Online Code Evaluation and Assessment System
+GitHub
+https://github.com/example/oceas
+Technologies: Django, PostgreSQL, REST
+- Synthetic parser fixture for the OCEAS project using Django.
+
+Ad Engagement Analysis
+GitHub: https://github.com/example/ad-engagement
+Technologies: Python, Pandas
+- Synthetic parser fixture for ad engagement analysis using Pandas.
+"""
+        page_2 = """Simple Task Manager (In Progress)
+GitHub: https://github.com/example/task-manager
+Technologies: Python, SQLite
+- Synthetic parser fixture for a task manager using SQLite.
+
+COURSEWORK
+Software Engineering Course Project
+Used Java in a coursework assignment.
+
+EXTRACURRICULAR ACTIVITIES
+Student Developer Club
+Organized technical events.
+
+EDUCATION
+Example University
+B.Sc. Computer Science
+"""
+
+        profile = extract_candidate_info(_make_parsed_resume([page_1, page_2]))
+
+        self.assertEqual(
+            [project.name for project in profile.projects],
+            [
+                "OCEAS",
+                "Ad Engagement Analysis",
+                "Simple Task Manager",
+            ],
+        )
+        oceas, ad_engagement, task_manager = profile.projects
+        self.assertEqual(
+            oceas.description,
+            ["Synthetic parser fixture for the OCEAS project using Django."],
+        )
+        self.assertEqual(oceas.technologies, ["Django", "PostgreSQL", "REST"])
+        self.assertEqual(oceas.url, "https://github.com/example/oceas")
+        self.assertEqual(oceas.source_pages, [1])
+        self.assertNotIn("GitHub", oceas.description)
+
+        self.assertEqual(
+            ad_engagement.description,
+            ["Synthetic parser fixture for ad engagement analysis using Pandas."],
+        )
+        self.assertEqual(ad_engagement.technologies, ["Python", "Pandas"])
+        self.assertEqual(ad_engagement.source_pages, [1])
+
+        self.assertEqual(
+            task_manager.description,
+            ["Synthetic parser fixture for a task manager using SQLite."],
+        )
+        self.assertEqual(task_manager.technologies, ["Python", "SQLite"])
+        self.assertEqual(task_manager.status, "In Progress")
+        self.assertEqual(task_manager.source_pages, [2])
+        for project in profile.projects:
+            self.assertFalse(
+                any(
+                    phrase in " ".join(project.description)
+                    for phrase in (
+                        "coursework assignment",
+                        "technical events",
+                        "Example University",
+                    )
+                )
+            )
+
+    def test_extracts_bulleted_project_rows_and_associates_metadata(self) -> None:
+        text = """PROJECTS
+• OCEAS (Online Code Evaluation and Assessment System)
+React, TypeScript, Node.js
+Software Engineering Course Project (Team Project)
+GitHub
+– Built an online judge with sandboxed execution and real-time grading.
+• Instagram Ad Engagement Analysis
+Python, Scikit-learn, XGBoost
+Machine Learning Course Project
+GitHub
+– Processed ad data with an ML pipeline and generated campaign reports.
+• Simple Task Manager
+Flask, Python, SQLite, HTML, CSS, JavaScript
+Personal Full-Stack Project (In Progress)
+GitHub
+– Built CRUD task management with Flask and SQLite.
+
+Relevant Coursework
+Data Structures and Algorithms
+Positions of Responsibility
+Led a student team.
+Extracurricular Activities & Interests
+Photography and visual storytelling.
+"""
+        profile = extract_candidate_info(_make_parsed_resume([text]))
+
+        self.assertEqual(
+            [project.name for project in profile.projects],
+            ["OCEAS", "Instagram Ad Engagement Analysis", "Simple Task Manager"],
+        )
+        oceas, instagram, task_manager = profile.projects
+        self.assertEqual(oceas.category, "Software Engineering Course Project")
+        self.assertEqual(oceas.project_type, "Team Project")
+        self.assertEqual(oceas.technologies, ["React", "TypeScript", "Node.js"])
+        self.assertEqual(
+            " ".join(oceas.description),
+            "Built an online judge with sandboxed execution and real-time grading.",
+        )
+        self.assertEqual(instagram.category, "Machine Learning Course Project")
+        self.assertEqual(instagram.technologies, ["Python", "Scikit-learn", "XGBoost"])
+        self.assertEqual(task_manager.category, "Personal Full-Stack Project")
+        self.assertEqual(task_manager.status, "In Progress")
+        self.assertEqual(
+            task_manager.technologies,
+            ["Flask", "Python", "SQLite", "HTML", "CSS", "JavaScript"],
+        )
+        self.assertEqual(
+            " ".join(task_manager.description),
+            "Built CRUD task management with Flask and SQLite.",
+        )
+        for project in profile.projects:
+            self.assertIsNotNone(project.name)
+            self.assertNotEqual(project.name.casefold(), "github")
+            self.assertNotIn(
+                "Data Structures and Algorithms",
+                " ".join(project.description),
+            )
+            self.assertNotIn(
+                "Photography and visual storytelling",
+                " ".join(project.description),
+            )
+
+    def test_extracts_education_table_cells_without_header_records(self) -> None:
+        table = PageTable(
+            bbox=(0.0, 0.0, 500.0, 200.0),
+            rows=(
+                ("Degree/Certificate", "Institute/Board", "CGPA/Percentage", "Year"),
+                ("B.Tech. (CSE)", "Example Institute", "6.63 (Current)", "2024-2028"),
+                ("Senior Secondary", "State Board", "87.0%", "2024"),
+                ("Secondary", "State Board", "86.40%", "2022"),
+            ),
+        )
+        parsed = _make_parsed_resume(
+            [
+                "EDUCATION\n"
+                "Degree/Certificate\n"
+                "Institute/Board\n"
+                "CGPA/Percentage\n"
+                "Year\n"
+                "B.Tech. (CSE)\n"
+                "Example Institute\n"
+                "6.63 (Current)\n"
+                "2024-2028\n"
+            ]
+        )
+        page = PageContent(
+            page_number=1,
+            text=parsed.pages[0].text,
+            tables=(table,),
+        )
+        parsed = ParsedResume(
+            filename=parsed.filename,
+            total_pages=1,
+            extracted_text=parsed.extracted_text,
+            pages=[page],
+            extraction_status=parsed.extraction_status,
+        )
+
+        profile = extract_candidate_info(parsed)
+
+        self.assertEqual(
+            [entry.degree for entry in profile.education],
+            ["B.Tech. (CSE)", "Senior Secondary", "Secondary"],
+        )
+        self.assertEqual(profile.education[0].institution, "Example Institute")
+        self.assertEqual(profile.education[0].dates, "2024-2028")
+        self.assertFalse(
+            any(
+                header in entry.raw_text or header in entry.details
+                for entry in profile.education
+                for header in ("Degree/Certificate", "Institute/Board", "CGPA/Percentage")
+            )
+        )
+
     def test_integrates_directly_with_parse_resume_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             pdf_path = Path(tmp_dir) / "candidate.pdf"
@@ -518,6 +718,82 @@ Weather CLI | Go, Cobra
             profile.technical_skills,
             ["CI/CD", "REST/GraphQL", "Go", "AWS (EC2, S3)", "Docker/Kubernetes"],
         )
+
+
+_ACTUAL_RESUME_PATH = os.environ.get("PROOF_OF_SKILL_ACTUAL_RESUME_PDF")
+
+
+@unittest.skipUnless(
+    _ACTUAL_RESUME_PATH and Path(_ACTUAL_RESUME_PATH).is_file(),
+    "Set PROOF_OF_SKILL_ACTUAL_RESUME_PDF to run the local PDF regression.",
+)
+class TestActualResumeRegression(unittest.TestCase):
+    def test_actual_resume_projects_and_education_table(self) -> None:
+        profile = extract_candidate_info(parse_resume(_ACTUAL_RESUME_PATH))
+
+        self.assertEqual(
+            [project.name for project in profile.projects],
+            ["OCEAS", "Instagram Ad Engagement Analysis", "Simple Task Manager"],
+        )
+        oceas, instagram, task_manager = profile.projects
+        self.assertEqual(oceas.category, "Software Engineering Course Project")
+        self.assertEqual(oceas.project_type, "Team Project")
+        self.assertEqual(oceas.technologies, ["React", "TypeScript", "Node.js"])
+        oceas_description = " ".join(oceas.description)
+        for excerpt in (
+            "online judge supporting 5 languages and 5 user roles",
+            "sandboxed code execution via JDoodle API",
+            "real-time grading using Server-Sent Events",
+            "React/Vite, Express, PostgreSQL, Supabase Auth, and Docker",
+            "10+ SRS and UML documentation artifacts",
+        ):
+            self.assertIn(excerpt.casefold(), oceas_description.casefold())
+
+        self.assertEqual(instagram.category, "Machine Learning Course Project")
+        self.assertEqual(
+            instagram.technologies,
+            ["Python", "Scikit-learn", "XGBoost"],
+        )
+        instagram_description = " ".join(instagram.description)
+        for excerpt in (
+            "ML pipeline processing 10,000+ ad data points",
+            "TextBlob NLP sentiment scoring",
+            "XGBoost, LightGBM, and Random Forest ensembles",
+            "automated HTML report generation",
+        ):
+            self.assertIn(excerpt.casefold(), instagram_description.casefold())
+
+        self.assertEqual(task_manager.category, "Personal Full-Stack Project")
+        self.assertEqual(task_manager.status, "In Progress")
+        self.assertEqual(
+            task_manager.technologies,
+            ["Flask", "Python", "SQLite", "HTML", "CSS", "JavaScript"],
+        )
+        task_description = " ".join(task_manager.description)
+        for excerpt in (
+            "CRUD operations to create, edit, delete, and complete tasks",
+            "Flask with SQLite for persistent task storage",
+            "responsive UI using HTML, CSS, and JavaScript",
+        ):
+            self.assertIn(excerpt.casefold(), task_description.casefold())
+
+        for project in profile.projects:
+            self.assertNotEqual((project.name or "").casefold(), "github")
+            description = " ".join(project.description).casefold()
+            self.assertNotIn("relevant coursework", description)
+            self.assertNotIn("data structures and algorithms", description)
+            self.assertNotIn("positions of responsibility", description)
+            self.assertNotIn("extracurricular activities", description)
+
+        self.assertEqual(len(profile.education), 3)
+        education_dump = " ".join(
+            f"{entry.degree or ''} {entry.institution or ''} "
+            f"{' '.join(entry.details)} {entry.raw_text}"
+            for entry in profile.education
+        ).casefold()
+        self.assertNotIn("degree/certificate", education_dump)
+        self.assertNotIn("institute/board", education_dump)
+        self.assertNotIn("cgpa/percentage", education_dump)
 
 
 if __name__ == "__main__":

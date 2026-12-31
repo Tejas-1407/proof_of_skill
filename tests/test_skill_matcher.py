@@ -89,12 +89,79 @@ class TestSkillMatcher(unittest.TestCase):
         result = match_candidate_to_job(candidate, job)
         matches = {match.required_skill: match for match in result.mandatory_matches}
 
-        self.assertTrue(matches["Docker"].project_evidence)
+        self.assertFalse(matches["Docker"].project_evidence)
         self.assertEqual(matches["Docker"].evidence[0].source_pages, [2])
+        self.assertEqual(matches["Docker"].evidence[0].project_name, "API")
         self.assertTrue(matches["FastAPI"].project_evidence)
         self.assertEqual(matches["FastAPI"].evidence[0].source, "project_description")
+        self.assertEqual(matches["FastAPI"].evidence[0].project_name, "API")
         self.assertTrue(matches["PostgreSQL"].experience_evidence)
         self.assertEqual(matches["PostgreSQL"].evidence[0].source_pages, [3, 4])
+
+    def test_project_technology_is_attributed_without_description_support(self) -> None:
+        candidate = CandidateProfile(
+            projects=[
+                ProjectEntry(
+                    name="OCEAS",
+                    technologies=["Django"],
+                    description=[],
+                    raw_text="OCEAS\nDjango",
+                    source_pages=[2],
+                )
+            ]
+        )
+        result = match_candidate_to_job(
+            candidate,
+            JobDescription(mandatory_skills=["Django"], raw_text=""),
+        )
+
+        match = result.mandatory_matches[0]
+        self.assertFalse(match.explicit_technical_skill)
+        self.assertFalse(match.project_evidence)
+        self.assertEqual(
+            [
+                (
+                    evidence.source,
+                    evidence.project_name,
+                    evidence.source_pages,
+                )
+                for evidence in match.evidence
+            ],
+            [("project_technology", "OCEAS", [2])],
+        )
+
+    def test_explicit_skill_without_project_or_experience_support_is_listed_only(self) -> None:
+        result = match_candidate_to_job(
+            CandidateProfile(technical_skills=["Django"]),
+            JobDescription(mandatory_skills=["Django"], raw_text=""),
+        )
+
+        match = result.mandatory_matches[0]
+        self.assertTrue(match.explicit_technical_skill)
+        self.assertFalse(match.project_evidence)
+        self.assertFalse(match.experience_evidence)
+        self.assertEqual([item.source for item in match.evidence], ["technical_skills"])
+
+    def test_sqlite_and_postgresql_do_not_imply_generic_sql(self) -> None:
+        candidate = CandidateProfile(
+            projects=[
+                ProjectEntry(
+                    name="Database task",
+                    technologies=["SQLite", "PostgreSQL"],
+                    raw_text="Database task",
+                )
+            ]
+        )
+        result = match_candidate_to_job(
+            candidate,
+            JobDescription(mandatory_skills=["SQL"], raw_text=""),
+        )
+
+        self.assertEqual(result.mandatory_matches, [])
+        self.assertEqual(
+            [missing.skill for missing in result.missing_mandatory_skills],
+            ["SQL"],
+        )
 
     def test_empty_candidate_has_zero_coverage_and_missing_skills(self) -> None:
         result = match_candidate_to_job(

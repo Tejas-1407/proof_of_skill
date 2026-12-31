@@ -64,6 +64,7 @@ def _evidence_for_skill(candidate: CandidateProfile, skill: str) -> list[SkillEv
                         source="project_technology",
                         text=technology,
                         source_pages=project.source_pages.copy(),
+                        project_name=project.name,
                     )
                 )
         for description_line in project.description:
@@ -74,6 +75,7 @@ def _evidence_for_skill(candidate: CandidateProfile, skill: str) -> list[SkillEv
                         source="project_description",
                         text=description_line,
                         source_pages=project.source_pages.copy(),
+                        project_name=project.name,
                     )
                 )
 
@@ -122,9 +124,7 @@ def _match_category(
             continue
 
         explicit = any(item.source == "technical_skills" for item in evidence)
-        project = any(
-            item.source in {"project_technology", "project_description"} for item in evidence
-        )
+        project = any(item.source == "project_description" for item in evidence)
         experience = any(item.source == "experience_highlight" for item in evidence)
         matches.append(
             SkillMatch(

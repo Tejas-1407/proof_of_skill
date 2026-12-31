@@ -2,7 +2,7 @@
 
 ## 1. Project Overview
 
-Proof-of-Skill helps candidates compare resume evidence with job requirements and supports career preparation. The repository implements deterministic parsing/matching, agent state/tools, provider adapters, a bounded conversational orchestrator, and a minimal Streamlit application. It does not provide persistence or a production-ready deployment.
+Proof-of-Skill helps candidates compare resume evidence with job requirements and supports career preparation. The repository implements deterministic parsing/matching, agent state/tools, provider adapters, a bounded conversational orchestrator, and a native six-page Streamlit application. It does not provide persistence or a production-ready deployment.
 
 The implemented user-facing building blocks are:
 
@@ -70,7 +70,10 @@ flowchart TD
 - **Career orchestrator — `src/agents/orchestrator.py`:** `CareerOrchestrator.run_turn(user_message, state)` builds state context and LLM requests, executes allowlisted calls through `ToolRegistry`, maintains paired history, and returns `AgentResponse`. Defaults cap each turn at four tool-call rounds and eight calls. It provides deterministic fallbacks on typed provider errors or empty output, and cites only current matching evidence.
 - **Observation and rollback safeguards:** observations use strict JSON with an 8,000-character cap; arbitrary custom-tool data is omitted unless an explicit serializer projects it. Unexpected tool/serialization exceptions restore `AgentState` in place before propagating. Cross-round/cross-turn call-ID collisions reject the whole batch.
 - **Application helpers — `src/services/app_helpers.py`:** fingerprint uploaded bytes, route resume/JD/match work through the default registry, stage uploaded PDFs in a temporary file removed in `finally`, and invalidate current results/messages when inputs change or a resume is removed. Its optional explanation flow uses the orchestrator with `allowed_tools=[]`; Gemini is imported and constructed only when requested.
-- **Streamlit app — `app.py`:** thin UI for PDF/JD input, extraction status/warnings, skill coverage and missing requirements, evidence/source pages, and consent-gated Gemini explanations. It maintains `AgentState`, `ToolRegistry`, and upload fingerprint in `st.session_state`.
+- **Streamlit entry point — `app.py`:** thin native multipage shell using `st.navigation`/`st.Page`, wide layout, persistent sidebar career context, and a four-stage Resume → Job → Evidence → Prepare journey.
+- **Streamlit pages — `app_pages/`:** Dashboard, Resume Analysis, Job Analysis, Skill Intelligence, AI Career Assistant, and Preparation Roadmap. Inputs and assistant drafts survive page navigation; changing/removing resume or JD inputs invalidates matching and resets consent.
+- **Reusable UI — `src/ui/`:** accessible shared components, compact skill tags, reusable ECharts option builders, visual tokens, and a pure deterministic roadmap-tier classifier. Dashboard summarizes current coverage and a few priority gaps; Skill Intelligence supports evidence/requirement filters; the roadmap orders missing mandatory, listed-only, and missing preferred skills.
+- **Assistant UI — `app_pages/assistant.py`:** gap-based prompt starters, readable privacy disclosure, explicit consent, conversation history, Gemini/fallback distinction, and citations. Raw provider errors and raw resume/JD text are not displayed or sent.
 
 ### Data flow
 
@@ -118,6 +121,8 @@ The recent Git history records these implementation milestones:
 
 These are completed modules, not a completed end-to-end career-coaching agent.
 
+- **Candidate-first UI redesign:** commit `6976808111067d46daf345087e2910ba0e2a02a8` (`feat: redesign Proof-of-Skill Streamlit interface`) establishes six native pages. The current uncommitted refinement pass adds compact dashboard insights, structured resume/job views, filterable evidence cards, the deterministic three-tier preparation queue, and gap-based assistant starters/fallback copy. Existing parsing, matching, orchestration, and Gemini contracts are preserved.
+
 ## 5. Architecture Decisions
 
 - **Plain Python orchestration rather than LangGraph:** `CareerOrchestrator` is a small explicit loop around `AgentState`, `ToolRegistry`, and `LLMProvider`, with bounded tool execution and deterministic fallback. These components remain direct and unit-testable; no graph runtime is needed for the current flow.
@@ -128,19 +133,19 @@ These are completed modules, not a completed end-to-end career-coaching agent.
 ## 6. Current Implementation Status
 
 - **Git branch:** `master`
-- **HEAD:** `ea3c77a52d6efbc9af38cc3119047c2380fff0ff` — `feat: integrate Streamlit application interface`
-- **Status:** Stage 4 is committed. The current worktree also contains uncommitted lazy `.env` loading changes in `app.py`, `src/services/app_helpers.py`, and `tests/test_app.py`, along with documentation edits. An untracked `.agents/` directory remains untouched.
-- **Tests:** **139 tests pass** with the current worktree using:
+- **HEAD:** `6976808111067d46daf345087e2910ba0e2a02a8` — `feat: redesign Proof-of-Skill Streamlit interface`
+- **Status:** The six-page redesign baseline is committed. Follow-up UI refinements, tests, and documentation are uncommitted. The untracked `.agents/` directory remains untouched.
+- **Tests:** **176 tests pass** with the current worktree using:
 
   ```bash
   .venv/bin/python -m unittest discover -s tests -v
   ```
 
-- **Current entry point/UI:** root `app.py` is a Streamlit UI. Launch from the repository root with `.venv/bin/streamlit run app.py`.
+- **Current entry point/UI:** root `app.py` is the native Streamlit multipage entry point. Launch from the repository root with `.venv/bin/streamlit run app.py`.
 - **Live LLM use:** Gemini explanations are optional and consent-gated; tests use `MockLLMProvider`/fake clients, with no live API validation.
 - **Deterministic operation:** resume/JD analysis and matching neither load `.env` nor require Gemini credentials. The optional explanation path lazily loads the repository-root `.env` with `python-dotenv` and constructs Gemini only when an explanation is requested; this does not occur at application startup.
-- **UI test coverage:** app startup is exercised with `AppTest`; upload replacement/removal, JD invalidation, and parser statuses are covered through the Streamlit-free helper tests. No browser-level journey or live Gemini test is present.
-- **Documentation:** Stage 4 is documented in the README, architecture, context, stack, development log, evaluation, and this handoff.
+- **UI test coverage:** `AppTest` covers six-page navigation, dashboard inputs/state invalidation, resume replacement/removal and extraction statuses, assistant consent/fallback/multi-turn rendering, skill filters, and roadmap navigation/classification. Browser smoke checks at 1280px and 375px found no horizontal overflow on Dashboard, Skill Intelligence, Assistant, and Roadmap. Gemini tests are offline; no live API request was made.
+- **Documentation:** README, architecture, context, technology stack, development log, and this handoff describe the multipage UI; the evaluation document remains about parser/matcher evaluation and limitations.
 
 ### Known limitations and technical issues
 
@@ -150,7 +155,7 @@ These are completed modules, not a completed end-to-end career-coaching agent.
 - Matching uses exact normalized names plus limited aliases and bounded phrase checks. It does not infer related skills, proficiency, recency, or experience quality.
 - Technical-skill source pages are field-level (`field_pages["technical_skills"]`), not a page attribution for each individual skill. Project/experience evidence uses the containing entry's source pages; descriptions are retained as line-level text evidence.
 - Scores quantify extracted skill coverage only. They are not calibrated against hiring outcomes and do not predict hiring probability.
-- The orchestrator's prompt instructs the LLM to ground claims in verified tool/state data, but generated claims are not independently validated. There are no dedicated structured preparation-roadmap or interview-question tools/models.
+- The orchestrator's prompt instructs the LLM to ground claims in verified tool/state data, but generated claims are not independently validated. The UI has a deterministic preparation queue, but there are no dedicated structured learning-plan or interview-question tools/models.
 - Custom observation serializers are trusted projections and must be reviewed to avoid exposing sensitive data. Original allowed-tool arguments are retained in conversation/audit history; downstream persistence and UI must treat that state as sensitive.
 - The resume tool audit entry retains the temporary upload path in in-memory `AgentState.tool_history` after the actual temporary PDF has been deleted. That history is not part of the orchestrator's compact Gemini context, but should be redacted before adding persistence.
 - State rollback covers `AgentState`, not external side effects a custom tool handler may perform before failing.
@@ -160,11 +165,11 @@ These are completed modules, not a completed end-to-end career-coaching agent.
 
 ## 7. Pending Work
 
-1. **Immediate next task — career-preparation scope:** define and implement evidence-grounded preparation-roadmap/interview-question behavior; these currently have no dedicated tool, structured model, or tested contract.
-2. **Privacy and persistence:** decide how `AgentState`, candidate PII, original tool arguments (including temporary upload paths), and conversation history should be persisted, redacted, and expired.
-3. **Evidence provenance:** improve per-skill provenance beyond field-level technical-skill pages and containing-entry page references.
-4. **JD skill vocabulary and aliases:** improve the finite recognized vocabulary with focused false-positive/false-negative tests.
-5. **End-to-end UI validation:** add browser/AppTest coverage for actual upload, replacement/removal, input edits, and consent-gated explanation flow.
+1. **Immediate next task — review the UI refinement diff:** review the candidate-facing language and navigation against representative resumes/JDs, then decide whether any refinements are needed before committing. The current AppTest suite and responsive browser smoke checks pass.
+2. **Evidence provenance:** improve per-skill provenance beyond field-level technical-skill pages and containing-entry page references.
+3. **JD skill vocabulary and aliases:** improve the finite recognized vocabulary with focused false-positive/false-negative tests.
+4. **Privacy and persistence:** decide how `AgentState`, candidate PII, original tool arguments (including temporary upload paths), and conversation history should be persisted, redacted, and expired.
+5. **Structured preparation capabilities:** define learning-plan or interview-question contracts only if product scope requires them; the current queue is deterministic presentation logic, not a learning plan or progress tracker.
 6. **Live provider validation:** validate Gemini behavior and function-call ID compatibility in a controlled environment.
 7. **Evaluation:** create a labeled dataset and measures before claiming extraction or matching accuracy.
 

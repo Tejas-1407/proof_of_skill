@@ -131,9 +131,13 @@ _SECTION_ALIASES: dict[str, str] = {
     "volunteering": "other",
     "extracurricular": "other",
     "extracurricular activities": "other",
+    "extracurricular activities & interests": "other",
+    "extracurricular activities and interests": "other",
     "activities": "other",
     "achievements": "other",
     "coursework": "other",
+    "relevant coursework": "other",
+    "positions of responsibility": "other",
     "additional information": "other",
 }
 
@@ -179,6 +183,33 @@ _TECH_META_RE = re.compile(
 )
 _URL_META_RE = re.compile(
     r"^\s*(?:url|link|repo(?:sitory)?|github|source|demo|live)\s*:\s*(.+)$",
+    re.IGNORECASE,
+)
+_PROJECT_URL_LABEL_RE = re.compile(
+    r"^\s*(?:github|repo(?:sitory)?|source code)(?:\s+(?:url|link))?\s*$",
+    re.IGNORECASE,
+)
+_PROJECT_CONTEXT_LABEL_RE = re.compile(
+    r"^\s*(?:(?:software engineering\s+)?(?:course|academic)\s+project|"
+    r"course\s+projects?|academic\s+projects?|project\s+work|"
+    r"coursework|extracurricular activities|education)\s*$",
+    re.IGNORECASE,
+)
+_PROJECT_STATUS_META_RE = re.compile(r"^\s*(?:status|state)\s*:\s*(.+)$", re.IGNORECASE)
+_PROJECT_CATEGORY_RE = re.compile(
+    r"^(?P<category>.+?\bproject)\s*(?:\((?P<qualifier>[^()]*)\))?$",
+    re.IGNORECASE,
+)
+_PROJECT_HEADING_BULLET_RE = re.compile(r"^\s*[•●▪◦‣▸►*]\s+(.+)$")
+_PROJECT_ACTION_START_RE = re.compile(
+    r"^\s*(?:added|analyzed|automated|built|created|designed|developed|"
+    r"implemented|integrated|processed|ranked|trained|used)\b",
+    re.IGNORECASE,
+)
+_PROJECT_STATUS_SUFFIX_RE = re.compile(
+    r"\s*(?:[–—-]\s*|[\[(]\s*)?"
+    r"(in progress|ongoing|completed|complete)"
+    r"(?:\s*[\])])?\s*$",
     re.IGNORECASE,
 )
 _ENTRY_SEP_RE = re.compile(r"\s*(?:\||—|–|\s-\s)\s*")
@@ -513,9 +544,98 @@ def _segment_education_blocks(lines: list[PageLine]) -> list[list[PageLine]]:
     return blocks
 
 
+def _normalize_table_cell(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", value.casefold())
+
+
+def _is_education_table_header_line(line: str) -> bool:
+    normalized = _normalize_table_cell(line)
+    return normalized in {
+        "degreecertificate",
+        "instituteboard",
+        "cgpapercentage",
+        "year",
+    } or all(
+        header in normalized
+        for header in ("degreecertificate", "instituteboard", "cgpapercentage", "year")
+    )
+
+
+def _extract_education_tables(
+    parsed_resume: ParsedResume,
+) -> tuple[list[EducationEntry], dict[int, set[str]]]:
+    """Extract education records from recognized table structures."""
+    entries: list[EducationEntry] = []
+    table_cells: dict[int, set[str]] = {}
+
+    for page in parsed_resume.pages:
+        for table in page.tables:
+            if not table.rows:
+                continue
+            headers = [_normalize_table_cell(cell) for cell in table.rows[0]]
+
+            def find_column(names: set[str]) -> int | None:
+                return next(
+                    (index for index, header in enumerate(headers) if header in names),
+                    None,
+                )
+
+            degree_column = find_column({"degreecertificate", "degree", "certificate"})
+            institution_column = find_column(
+                {"instituteboard", "institution", "institute", "university"}
+            )
+            year_column = find_column({"year", "date", "dates"})
+            score_column = find_column({"cgpapercentage", "cgpa", "percentage", "grade"})
+            if degree_column is None or institution_column is None or year_column is None:
+                continue
+
+            cells_for_page = table_cells.setdefault(page.page_number, set())
+            for row in table.rows:
+                cells_for_page.update(
+                    normalized
+                    for cell in row
+                    if (normalized := _normalize_table_cell(cell))
+                )
+
+            for row in table.rows[1:]:
+                if _is_education_table_header_line(" ".join(row)):
+                    continue
+                padded = [*row, *("" for _ in range(max(0, len(headers) - len(row))))]
+                degree = padded[degree_column].strip() or None
+                institution = padded[institution_column].strip() or None
+                year = padded[year_column].strip() or None
+                if not any((degree, institution, year)):
+                    continue
+                dates, year_remainder = _extract_date(year or "")
+                if dates is None and year:
+                    dates = year
+                details: list[str] = []
+                if score_column is not None and score_column < len(padded):
+                    score = padded[score_column].strip()
+                    if score:
+                        details.append(score)
+                entries.append(
+                    EducationEntry(
+                        institution=institution,
+                        degree=degree,
+                        dates=dates or year_remainder or None,
+                        details=details,
+                        raw_text="\n".join(cell for cell in row if cell),
+                        source_pages=[page.page_number],
+                    )
+                )
+
+    return entries, table_cells
+
+
 def _extract_education(lines: list[PageLine]) -> tuple[list[EducationEntry], list[int]]:
     entries: list[EducationEntry] = []
     all_lines: list[PageLine] = []
+    lines = [
+        (page_num, line)
+        for page_num, line in lines
+        if not _is_education_table_header_line(line)
+    ]
 
     for block in _segment_education_blocks(lines):
         institution: str | None = None
@@ -703,10 +823,95 @@ def _extract_experience(lines: list[PageLine]) -> tuple[list[ExperienceEntry], l
 def _is_project_metadata_line(line: str) -> bool:
     """Return True if a line is a URL or explicit tech/link metadata line."""
     content, _ = _strip_bullet(line)
-    if _TECH_META_RE.match(content) or _URL_META_RE.match(content):
+    if (
+        _TECH_META_RE.match(content)
+        or _URL_META_RE.match(content)
+        or _PROJECT_URL_LABEL_RE.fullmatch(content)
+        or _parse_project_category(content) is not None
+        or _is_project_technology_list(content)
+    ):
         return True
     url_match = _URL_RE.fullmatch(content.strip(".,;)"))
     return url_match is not None
+
+
+def _project_status_suffix(line: str) -> tuple[str, str | None]:
+    """Remove a recognized status suffix from a project heading."""
+    match = _PROJECT_STATUS_SUFFIX_RE.search(line)
+    if not match:
+        return line.strip(), None
+
+    status = (
+        "In Progress"
+        if match.group(1).casefold() == "in progress"
+        else match.group(1).title()
+    )
+    return line[:match.start()].strip(" \t–—-([{"), status
+
+
+def _parse_project_category(
+    line: str,
+) -> tuple[str, str | None, str | None] | None:
+    """Return category, project type, and status from a short project label."""
+    match = _PROJECT_CATEGORY_RE.fullmatch(line.strip())
+    if not match:
+        return None
+
+    category = match.group("category").strip()
+    qualifier = (match.group("qualifier") or "").strip()
+    _, status = _project_status_suffix(qualifier)
+    if status:
+        return category, None, status
+    return category, qualifier or None, None
+
+
+def _is_project_technology_list(line: str) -> bool:
+    """Recognize a compact, unbulleted comma-separated technology row."""
+    content = line.strip()
+    if (
+        not content
+        or _is_bullet(content)
+        or ":" in content
+        or "|" in content
+        or re.search(r"[.!?](?:\s|$)", content)
+        or _PROJECT_ACTION_START_RE.match(content)
+    ):
+        return False
+    parts = [part.strip() for part in re.split(r"[,;]", content)]
+    return (
+        2 <= len(parts) <= 10
+        and all(part and len(part.split()) <= 4 for part in parts)
+    )
+
+
+def _is_project_heading_bullet(line: str) -> bool:
+    """Identify a short title bullet, distinct from description bullets."""
+    match = _PROJECT_HEADING_BULLET_RE.match(line)
+    if not match:
+        return False
+    title = match.group(1).strip()
+    return (
+        len(title.split()) <= 12
+        and not re.search(r"[.!?](?:\s|$)", title)
+        and not _PROJECT_ACTION_START_RE.match(title)
+    )
+
+
+def _is_project_acronym_expansion(line: str) -> bool:
+    """Recognize a short uppercase project name followed by its expanded title."""
+    dash_match = re.match(r"^(.+?)\s+[–—]\s*(.+)$", line)
+    if not dash_match:
+        return False
+    acronym, expansion = dash_match.groups()
+    if not acronym.isupper() or not acronym.isalpha() or len(acronym) < 2:
+        return False
+    ignored = {"a", "an", "and", "for", "of", "the"}
+    initials = "".join(
+        word[0].upper()
+        for word in re.findall(r"[A-Za-z0-9]+", expansion)
+        if word.casefold() not in ignored
+    )
+    return initials == acronym
 
 
 def _project_header_has_technology(line: str) -> bool:
@@ -747,8 +952,20 @@ def _segment_project_blocks(lines: list[PageLine]) -> list[list[PageLine]]:
             saw_blank = bool(current)
             continue
 
+        if _PROJECT_CONTEXT_LABEL_RE.fullmatch(line):
+            if current:
+                blocks.append(current)
+                current = []
+                has_body = False
+                header_has_tech_sep = False
+            saw_blank = False
+            continue
+
         is_bullet = _is_bullet(line)
+        is_heading_bullet = _is_project_heading_bullet(line)
         is_meta = _is_project_metadata_line(line)
+        if is_meta and not current:
+            continue
         is_numbered = bool(_NUMBERED_PREFIX_RE.match(line))
         has_tech_sep = _project_header_has_technology(line)
         has_clear_tech_header = has_tech_sep
@@ -756,6 +973,7 @@ def _segment_project_blocks(lines: list[PageLine]) -> list[list[PageLine]]:
         short_plain_header = (
             not is_bullet
             and not is_meta
+            and not _is_project_technology_list(line)
             and not is_numbered
             and len(line.split()) <= 8
             and not re.search(r"\b(?:built|implemented|processed|designed|developed)\b", line, re.I)
@@ -764,19 +982,24 @@ def _segment_project_blocks(lines: list[PageLine]) -> list[list[PageLine]]:
             for _, next_line in lines[position + 1:position + 4]:
                 if not next_line:
                     continue
-                if _TECH_META_RE.match(next_line) or _URL_META_RE.match(next_line):
+                if _is_project_metadata_line(next_line):
                     has_clear_tech_header = True
                 break
 
         starts_new = (
             bool(current)
-            and not is_bullet
-            and not is_meta
             and (
-                is_numbered
-                or (saw_blank and has_clear_tech_header)
-                or (has_body and has_clear_tech_header)
-                or (header_has_tech_sep and has_tech_sep)
+                is_heading_bullet
+                or (
+                    not is_bullet
+                    and not is_meta
+                    and (
+                        is_numbered
+                        or (saw_blank and has_clear_tech_header)
+                        or (has_body and has_clear_tech_header)
+                        or (header_has_tech_sep and has_tech_sep)
+                    )
+                )
             )
         )
         if starts_new:
@@ -803,6 +1026,7 @@ def _segment_project_blocks(lines: list[PageLine]) -> list[list[PageLine]]:
 def _parse_project_header(line: str) -> tuple[str | None, list[str], str | None]:
     """Extract ``(name, technologies, url)`` from a project header line."""
     cleaned = _NUMBERED_PREFIX_RE.sub("", line).strip()
+    cleaned, _ = _project_status_suffix(cleaned)
     url: str | None = None
     url_match = _URL_RE.search(cleaned)
     if url_match:
@@ -821,6 +1045,8 @@ def _parse_project_header(line: str) -> tuple[str | None, list[str], str | None]
             remainder = dash_match.group(2).strip()
             technologies.extend(_split_skill_tokens(remainder))
             return name or None, _dedupe_preserve_order(technologies), url
+        if _is_project_acronym_expansion(cleaned):
+            return name or None, [], url
         return (name or None), [], url
 
     if "|" in cleaned:
@@ -836,8 +1062,16 @@ def _parse_project_header(line: str) -> tuple[str | None, list[str], str | None]
         inside = bracket_match.group("inside").strip()
         if not _DATE_RANGE_RE.fullmatch(inside):
             meta_match = _TECH_META_RE.match(inside)
-            technologies.extend(_split_skill_tokens(meta_match.group(1) if meta_match else inside))
-            return bracket_match.group("head").strip(), _dedupe_preserve_order(technologies), url
+            if meta_match or "," in inside or len(inside.split()) == 1:
+                technologies.extend(
+                    _split_skill_tokens(meta_match.group(1) if meta_match else inside)
+                )
+                return (
+                    bracket_match.group("head").strip(),
+                    _dedupe_preserve_order(technologies),
+                    url,
+                )
+            return bracket_match.group("head").strip(), [], url
 
     return (cleaned or None), [], url
 
@@ -848,11 +1082,20 @@ def _extract_projects(lines: list[PageLine]) -> tuple[list[ProjectEntry], list[i
 
     for block in _segment_project_blocks(lines):
         first_text, _ = _strip_bullet(block[0][1])
+        first_text, status = _project_status_suffix(
+            _NUMBERED_PREFIX_RE.sub("", first_text).strip()
+        )
         name, technologies, url = _parse_project_header(first_text)
+        category: str | None = None
+        project_type: str | None = None
         description: list[str] = []
 
         dash_description_match = re.match(r"^(.+?)\s+[–—]\s*(.+)$", first_text)
-        if dash_description_match:
+        if (
+            dash_description_match
+            and not _project_header_has_technology(first_text)
+            and not _is_project_acronym_expansion(first_text)
+        ):
             description_text = dash_description_match.group(2).strip(" \t–—- ")
             if description_text:
                 description.append(description_text)
@@ -862,10 +1105,26 @@ def _extract_projects(lines: list[PageLine]) -> tuple[list[ProjectEntry], list[i
             if not content:
                 continue
 
+            status_match = _PROJECT_STATUS_META_RE.match(content)
+            if status_match:
+                status = status_match.group(1).strip()
+                continue
+
+            category_parts = _parse_project_category(content)
+            if category_parts:
+                category, project_type, category_status = category_parts
+                if category_status:
+                    status = category_status
+                continue
+
             if not was_bullet:
                 tech_match = _TECH_META_RE.match(content)
                 if tech_match:
                     technologies.extend(_split_skill_tokens(tech_match.group(1)))
+                    continue
+
+                if _is_project_technology_list(content):
+                    technologies.extend(_split_skill_tokens(content))
                     continue
 
                 url_meta_match = _URL_META_RE.match(content)
@@ -873,6 +1132,9 @@ def _extract_projects(lines: list[PageLine]) -> tuple[list[ProjectEntry], list[i
                     found_url = _URL_RE.search(url_meta_match.group(1))
                     if found_url and url is None:
                         url = found_url.group(0).rstrip(".,;)/")
+                    continue
+
+                if _PROJECT_URL_LABEL_RE.fullmatch(content):
                     continue
 
                 if _URL_RE.fullmatch(content.strip(".,;)")):
@@ -892,6 +1154,9 @@ def _extract_projects(lines: list[PageLine]) -> tuple[list[ProjectEntry], list[i
         entries.append(
             ProjectEntry(
                 name=name,
+                category=category,
+                project_type=project_type,
+                status=status,
                 technologies=_dedupe_preserve_order(technologies),
                 url=url,
                 description=description,
@@ -986,7 +1251,20 @@ def extract_candidate_info(parsed_resume: ParsedResume) -> CandidateProfile:
     if pages:
         field_pages["technical_skills"] = pages
 
-    education, pages = _extract_education(sections.get("education", []))
+    table_education, table_cells = _extract_education_tables(parsed_resume)
+    education_lines = [
+        (page_num, line)
+        for page_num, line in sections.get("education", [])
+        if _normalize_table_cell(line) not in table_cells.get(page_num, set())
+    ]
+    text_education, _ = _extract_education(education_lines)
+    education = sorted(
+        [*table_education, *text_education],
+        key=lambda entry: min(entry.source_pages, default=0),
+    )
+    pages = _sorted_pages(
+        [(page_num, "") for entry in education for page_num in entry.source_pages]
+    )
     if pages:
         field_pages["education"] = pages
 

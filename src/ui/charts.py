@@ -6,10 +6,7 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-BLUE = "#2563EB"
-SLATE = "#64748B"
-PALE_SLATE = "#CBD5E1"
-DARK_SLATE = "#0F172A"
+from src.ui.tokens import DARK_SLATE, PALE_SLATE, PRIMARY_BLUE, SLATE
 
 EVIDENCE_SOURCE_LABELS = {
     "technical_skills": "Technical skills",
@@ -100,7 +97,7 @@ def build_coverage_option(
                 "barMaxWidth": 64,
                 "showBackground": True,
                 "backgroundStyle": {"color": "#E2E8F0"},
-                "itemStyle": {"color": BLUE, "borderRadius": [6, 6, 0, 0]},
+                "itemStyle": {"color": PRIMARY_BLUE, "borderRadius": [6, 6, 0, 0]},
                 "label": {"show": True, "position": "top", "formatter": "{c}%"},
             }
         ],
@@ -119,7 +116,11 @@ def build_matched_missing_option(matched: int, missing: int) -> dict[str, Any]:
     )
     data = (
         [
-            {"name": "Matched", "value": matched_count, "itemStyle": {"color": BLUE}},
+            {
+                "name": "Matched",
+                "value": matched_count,
+                "itemStyle": {"color": PRIMARY_BLUE},
+            },
             {
                 "name": "Missing",
                 "value": missing_count,
@@ -211,7 +212,10 @@ def build_evidence_source_option(
                 "type": "bar",
                 "data": data,
                 "barMaxWidth": 28,
-                "itemStyle": {"color": BLUE, "borderRadius": [0, 6, 6, 0]},
+                "itemStyle": {
+                    "color": PRIMARY_BLUE,
+                    "borderRadius": [0, 6, 6, 0],
+                },
                 "label": {"show": True, "position": "right"},
             }
         ],

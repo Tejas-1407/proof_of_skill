@@ -6,11 +6,11 @@
 - **PyMuPDF (`pymupdf==2.3`):** opens PDFs and extracts selectable page text and image metadata. OCR is not implemented.
 - **Pydantic v2 (`pydantic==2.14.4`):** validates and serializes candidate, job, matching, agent-state, conversation, and provider request/response models.
 - **Google Gen AI SDK (`google-genai==3.12.0`):** used by `GeminiProvider` for Gemini `generate_content` calls. `CareerOrchestrator` invokes the provider through the provider-neutral protocol; tests use `MockLLMProvider` or fake Gemini clients and do not make live calls.
-- **Streamlit (`streamlit==1.69.0`):** provides the PDF/JD input and results UI in root `app.py`. Streamlit-free workflow helpers live in `src/services/app_helpers.py`; deterministic analysis does not construct a Gemini provider.
+- **Streamlit (`streamlit==1.69.0`):** provides the native multipage UI through `st.navigation`/`st.Page`. `app.py` is the entry point; the six pages live in `app_pages/`, with reusable components, ECharts builders, theme tokens, and pure roadmap classification under `src/ui/`. Streamlit-free workflow helpers remain in `src/services/app_helpers.py`; deterministic analysis does not construct a Gemini provider.
 - **python-dotenv:** loads the repository-root `.env` for an optional Gemini explanation, only when that explanation is requested. It is not loaded at application startup.
 - **Python standard library:** `re` supports deterministic extraction and matching helpers; `unittest` is used for tests; `dataclasses`, `pathlib`, and typing support parser structures and interfaces.
 
-`requirements.txt` pins a wider set of packages than the current application imports. Presence in the dependency list does not imply an implemented feature. The orchestrator uses existing Python/Pydantic/provider/tool interfaces and adds no dependency.
+The UI uses native Streamlit components and `st.echarts_chart`; no frontend framework or dependency was added for the redesign. `requirements.txt` pins a wider set of packages than the current application imports. Presence in the dependency list does not imply an implemented feature.
 
 ## Configuration
 
@@ -18,4 +18,4 @@
 
 ## Testing
 
-The test suite uses standard-library `unittest`; PyMuPDF creates temporary PDFs. Streamlit startup is covered with `streamlit.testing.v1.AppTest`; optional explanation tests use `MockLLMProvider`. Gemini adapter tests use mocked clients and do not call the live service. Launch from the repository root with `.venv/bin/streamlit run app.py`.
+The test suite uses standard-library `unittest`; PyMuPDF creates temporary PDFs. Streamlit pages and interactions are covered with `streamlit.testing.v1.AppTest`; optional explanation tests use `MockLLMProvider`. Gemini adapter tests use mocked clients and do not call the live service. Launch from the repository root with `.venv/bin/streamlit run app.py`.

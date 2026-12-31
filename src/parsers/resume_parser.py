@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+import logging
 from pathlib import Path
 from typing import Any
 
 import pymupdf
 
 PAGE_BOUNDARY_TEMPLATE = "--- Page {page_number} ---"
+logger = logging.getLogger(__name__)
 _PDF_PARSE_ERRORS: tuple[type[Exception], ...] = (
     pymupdf.FileDataError,
     pymupdf.mupdf.FzErrorBase,
@@ -42,6 +44,14 @@ class ExtractionStatus(str, Enum):
 
 
 @dataclass(frozen=True)
+class PageTable:
+    """Table cells detected on a PDF page for structure-aware extraction."""
+
+    bbox: tuple[float, float, float, float]
+    rows: tuple[tuple[str, ...], ...]
+
+
+@dataclass(frozen=True)
 class PageContent:
     """Extracted text and metadata for a single PDF page.
 
@@ -56,6 +66,7 @@ class PageContent:
     text: str
     has_images: bool = False
     error: str | None = None
+    tables: tuple[PageTable, ...] = field(default_factory=tuple, repr=False, compare=False)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize this page entry to a plain dictionary."""
@@ -171,10 +182,31 @@ def _extract_page(page: pymupdf.Page, page_number: int) -> PageContent:
             error=f"Image detection failed ({type(exc).__name__}: {exc})",
         )
 
+    tables: tuple[PageTable, ...] = ()
+    if any(term in cleaned_text.casefold() for term in ("education", "degree/", "institute/")):
+        try:
+            tables = tuple(
+                PageTable(
+                    bbox=tuple(float(value) for value in table.bbox),
+                    rows=tuple(
+                        tuple(" ".join((cell or "").split()) for cell in row)
+                        for row in table.extract()
+                    ),
+                )
+                for table in page.find_tables().tables
+            )
+        except _PDF_PARSE_ERRORS as exc:
+            logger.warning(
+                "PDF table extraction failed on page %d: exception_type=%s",
+                page_number,
+                type(exc).__name__,
+            )
+
     return PageContent(
         page_number=page_number,
         text=cleaned_text,
         has_images=has_images,
+        tables=tables,
     )
 
 

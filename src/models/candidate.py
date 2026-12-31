@@ -37,6 +37,9 @@ class ProjectEntry(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     name: str | None = None
+    category: str | None = None
+    project_type: str | None = None
+    status: str | None = None
     technologies: list[str] = Field(default_factory=list)
     url: str | None = None
     description: list[str] = Field(default_factory=list)

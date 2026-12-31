@@ -59,9 +59,26 @@ This log records implemented repository milestones. Roadmap items are listed as 
 - Added an optional, consent-gated Gemini explanation path through `CareerOrchestrator` with `allowed_tools=[]`; Gemini is constructed only when an explanation is requested. Deterministic processing does not require API credentials.
 - Added offline helper and Streamlit startup tests. No live Gemini API calls.
 
-## Current verified status
+## Verified status at Stage 4
 
 - HEAD: `ea3c77a52d6efbc9af38cc3119047c2380fff0ff` (`feat: integrate Streamlit application interface`).
 - Full suite: **138 tests passed** with `.venv/bin/python -m unittest discover -s tests -v`.
 - The worktree had an untracked `.agents/` directory at inspection; it was not modified.
-- OCR, deployment, persistence, authentication, dedicated roadmap/interview features, and labeled evaluation are not implemented.
+- OCR, deployment, persistence, authentication, structured roadmap/interview features, and labeled evaluation were not implemented at this milestone.
+
+## Candidate-first UI redesign and refinements
+
+- Replaced the single-page experience with six native Streamlit pages while preserving `app.py` as the navigation shell and retaining existing backend contracts and session-state invalidation behavior.
+- Added persistent candidate context and the Resume → Job → Evidence → Prepare journey, shared visual tokens/skill tags, a compact dashboard, structured resume/job views, and filterable candidate-facing evidence.
+- Added a deterministic three-tier preparation queue: missing mandatory requirements, listed skills without project/experience examples, and missing preferred requirements. Interview generation, personalized learning plans, progress tracking, and proficiency measures remain unimplemented.
+- Added gap-based assistant prompt starters and retained explicit consent and the existing privacy boundary. Gemini remains optional; no live API calls were made.
+- The six-page redesign baseline is at commit `6976808111067d46daf345087e2910ba0e2a02a8` (`feat: redesign Proof-of-Skill Streamlit interface`). Follow-up UI refinements, tests, and documentation remain uncommitted.
+- Added focused AppTest and roadmap-classification cases. The full suite now reports **176 tests passed** with `.venv/bin/python -m unittest discover -s tests -v`.
+- Browser smoke checks at 1280px and 375px covered Dashboard, Skill Intelligence, AI Career Assistant, and Preparation Roadmap; no horizontal overflow was observed.
+- `.agents/` remains untouched.
+
+## Current verified status
+
+- HEAD is `6976808111067d46daf345087e2910ba0e2a02a8` (`feat: redesign Proof-of-Skill Streamlit interface`); follow-up refinements and documentation are uncommitted.
+- Full suite: **176 tests passed** with `.venv/bin/python -m unittest discover -s tests -v`.
+- OCR, deployment, persistence, authentication, personalized learning plans, interview generation, and labeled evaluation are not implemented.

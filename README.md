@@ -9,9 +9,9 @@ Proof-of-Skill is a Python project for structuring resume and job-description da
 - **Job Description Analyser:** extracts title/company, requirements, preferred skills, responsibilities, and qualifications.
 - **Skill Matching Engine:** reports mandatory/preferred coverage, missing skills, and matching evidence.
 - **Agent orchestration:** `CareerOrchestrator` connects session state, validated career tools, and the provider-neutral LLM interface. It bounds tool execution, preserves paired call history, limits resume-data exposure, and provides deterministic fallback responses.
-- **Streamlit application:** accepts a PDF resume and job description, processes them through the existing deterministic tool registry, and presents skill coverage and source-page evidence. Gemini explanations are optional and require explicit consent.
+- **Streamlit application:** a candidate-first six-page interface built with native `st.navigation`/`st.Page`. The Dashboard summarizes coverage and priority gaps; dedicated pages show resume and job details, filterable skill evidence, a deterministic three-tier preparation queue, and a consent-gated assistant. Shared UI components and chart builders live under `src/ui/`.
 
-Resume parsing remains application-controlled, and the default LLM tool allowlist does not expose local resume paths. Deterministic analysis works without Gemini credentials; only selected job requirements and matching evidence excerpts are sent to Gemini after consent. Gemini adapter tests use mocked clients; no live API integration is exercised. Matching scores are skill-coverage measures, not hiring probabilities. No labeled evaluation dataset exists.
+Resume parsing remains application-controlled, and the explanation flow does not expose local resume paths to Gemini. Deterministic analysis works without Gemini credentials; only selected job requirements and matching evidence excerpts are sent after explicit consent. Gemini adapter and assistant tests use mocked providers; no live API integration is exercised. Matching scores are skill-coverage measures, not proficiency or hiring probabilities. No labeled evaluation dataset exists.
 
 ## Quick start on Debian/Linux
 
@@ -34,7 +34,7 @@ Launch the Streamlit application from the repository root:
 .venv/bin/streamlit run app.py
 ```
 
-Run the 138 unit tests:
+Run the 176 unit tests:
 
 ```bash
 .venv/bin/python -m unittest discover -s tests -v
@@ -64,11 +64,13 @@ print(profile.model_dump_json(indent=2))
 ## Project structure
 
 ```text
+app_pages/     Six native Streamlit pages and shared session-state helpers
 src/agents/    LLM provider protocol, mock, and Gemini adapter
 src/models/    Candidate, job, matching, agent, and LLM data models
 src/parsers/   PDF parsing and deterministic resume/JD extraction
 src/services/  Skill matching and Streamlit-free application workflows
 src/tools/     Validated career tool registry
+src/ui/        Reusable Streamlit components, charts, visual tokens, and UI helpers
 tests/         unittest suites
 docs/          Technical documentation and handoff
 ```
