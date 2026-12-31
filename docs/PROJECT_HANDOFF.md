@@ -2,7 +2,7 @@
 
 ## 1. Project Overview
 
-Proof-of-Skill is intended to turn resume and job-description inputs into structured candidate/job data, identify evidence-backed skill overlap, and support a career-coaching assistant. The repository implements deterministic parsing and matching, agent state/tools, provider adapters, and a bounded conversational orchestrator. It does **not** yet provide a usable UI or application startup flow.
+Proof-of-Skill helps candidates compare resume evidence with job requirements and supports career preparation. The repository implements deterministic parsing/matching, agent state/tools, provider adapters, a bounded conversational orchestrator, and a minimal Streamlit application. It does not provide persistence or a production-ready deployment.
 
 The implemented user-facing building blocks are:
 
@@ -11,6 +11,7 @@ The implemented user-facing building blocks are:
 3. Parse a plain-text job description into requirements.
 4. Match candidate skills to mandatory and preferred job skills, retaining evidence.
 5. Use the conversational orchestrator to answer user turns and invoke allowlisted deterministic career tools.
+6. Use the Streamlit UI for resume/JD analysis and optional, consent-gated Gemini explanations.
 
 OCR, hiring-probability prediction, and semantic or machine-learning matching are not implemented.
 
@@ -39,6 +40,13 @@ flowchart TD
     LLM --> Gemini["GeminiProvider"]
     LLM --> Mock["MockLLMProvider"]
     Gemini --> GeminiContent["Gemini function_call / function_response content"]
+    Browser["Browser input"] --> UI["Streamlit app.py"]
+    UI --> AppHelpers["src/services/app_helpers.py"]
+    AppHelpers --> Tools
+    AppHelpers --> Session["st.session_state"]
+    MR --> UI
+    UI --> Consent["Privacy consent"]
+    Consent --> Orch
     User["User turn"] --> Orch["CareerOrchestrator"]
     Orch --> State
     Orch --> Request
@@ -61,6 +69,8 @@ flowchart TD
 - **Conversation tool-call model — `src/models/tool_call.py`:** shared JSON-validated `ToolCall`; `ChatMessage.tool_calls` can hold multiple structured assistant calls. `LLMToolCall` remains available from `src.models.llm` as a compatibility subclass.
 - **Career orchestrator — `src/agents/orchestrator.py`:** `CareerOrchestrator.run_turn(user_message, state)` builds state context and LLM requests, executes allowlisted calls through `ToolRegistry`, maintains paired history, and returns `AgentResponse`. Defaults cap each turn at four tool-call rounds and eight calls. It provides deterministic fallbacks on typed provider errors or empty output, and cites only current matching evidence.
 - **Observation and rollback safeguards:** observations use strict JSON with an 8,000-character cap; arbitrary custom-tool data is omitted unless an explicit serializer projects it. Unexpected tool/serialization exceptions restore `AgentState` in place before propagating. Cross-round/cross-turn call-ID collisions reject the whole batch.
+- **Application helpers — `src/services/app_helpers.py`:** fingerprint uploaded bytes, route resume/JD/match work through the default registry, stage uploaded PDFs in a temporary file removed in `finally`, and invalidate current results/messages when inputs change or a resume is removed. Its optional explanation flow uses the orchestrator with `allowed_tools=[]`; Gemini is imported and constructed only when requested.
+- **Streamlit app — `app.py`:** thin UI for PDF/JD input, extraction status/warnings, skill coverage and missing requirements, evidence/source pages, and consent-gated Gemini explanations. It maintains `AgentState`, `ToolRegistry`, and upload fingerprint in `st.session_state`.
 
 ### Data flow
 
@@ -72,9 +82,11 @@ and independently:
 
 `job-description text -> JobDescription`
 
-The matcher consumes `CandidateProfile` and `JobDescription`; career-tool handlers store those objects and the `MatchingResult` in `AgentState`. The application passes a user turn and state to `CareerOrchestrator`, which sends normalized requests through `LLMProvider`. Calls return through `ToolRegistry`; each result is added as a tool observation with its original ID before the next provider request.
+The Streamlit application stages uploaded PDF bytes in a temporary `.pdf` and invokes the resume tool; temporary files are removed in `finally`. It dispatches job-description analysis and matching through `ToolRegistry` and stores the `AgentState`, registry, and upload fingerprint in session state. Changed/removed inputs clear old assistant messages and invalidate/recompute any stale match.
 
-The default LLM allowlist includes `analyze_job_description` and `match_skills`. Resume parsing remains application-controlled; `analyze_resume` accepts a local path and is not exposed to the LLM.
+For optional explanations, the app displays a privacy notice and requires explicit consent before calling `CareerOrchestrator`. This path uses `allowed_tools=[]`; it sends job requirements and current matched evidence excerpts, not contact details, the original resume filename, or raw full resume text. The provider is constructed only after the user requests an explanation.
+
+The orchestrator sends normalized requests through `LLMProvider`. When tools are enabled in other use cases, calls return through `ToolRegistry`; each result is added as a tool observation with its original ID before the next provider request. Its default LLM allowlist excludes `analyze_resume`, which accepts a local path.
 
 ## 3. Technology Stack
 
@@ -84,7 +96,7 @@ The default LLM allowlist includes `analyze_job_description` and `match_skills`.
 - **Python `re`:** deterministic extraction of resume and job-description fields and skill terms.
 - **`unittest`:** standard-library test framework; most PDF parser tests generate temporary PDFs.
 - **Google Gen AI SDK (`google-genai==3.12.0`):** used by `GeminiProvider` to call Gemini through the `generate_content` API. A configured API key and network access are required for a live call. Tests use fake clients and do not establish live API behavior.
-- **Streamlit (`streamlit==1.69.0`):** listed in `requirements.txt`, but there is no Streamlit application in the current source; root `app.py` is empty and source contains no Streamlit imports.
+- **Streamlit (`streamlit==1.69.0`):** provides the PDF/JD interface and evidence/match display in root `app.py`. Streamlit-free application workflow helpers are in `src/services/app_helpers.py`.
 - **Other dependencies:** `requirements.txt` pins many packages, but not all are used by the current application source. Do not infer implemented functionality solely from an installed dependency.
 
 `requirements.txt` is the dependency manifest. There is no `pyproject.toml` or other checked-in Python-version declaration.
@@ -102,6 +114,7 @@ The recent Git history records these implementation milestones:
 - **Milestone 4, Stage 1:** shared validated tool-call model and structured `ChatMessage` tool-call history; existing `LLMToolCall` import preserved.
 - **Milestone 4, Stage 2:** Gemini serializes assistant function calls and corresponding tool responses with original IDs and ordering. Missing IDs, unmatched responses, name mismatches, and incomplete histories are rejected; Gemini response calls without IDs are not assigned synthetic IDs.
 - **Milestone 4, Stage 3:** bounded `CareerOrchestrator` connects provider, tool registry, and agent state; adds per-turn tool-call budgets, allowlisting, deterministic fallback, current-match citations, minimized observations, call-ID collision rejection, and per-batch state rollback. Offline regression tests cover these paths.
+- **Milestone 4, Stage 4:** Streamlit app uses the existing registry for resume/JD analysis and matching; adds upload fingerprinting, temporary-file cleanup, stale-input invalidation, evidence rendering, and consent-gated optional Gemini explanation. Offline helper and app-startup tests use no live API.
 
 These are completed modules, not a completed end-to-end career-coaching agent.
 
@@ -115,17 +128,18 @@ These are completed modules, not a completed end-to-end career-coaching agent.
 ## 6. Current Implementation Status
 
 - **Git branch:** `master`
-- **HEAD:** `b9fd9943d43c2102b94c0173048639822fa2ce74` — `feat: implement career agent orchestrator`
-- **Status:** worktree was clean before this documentation synchronization; documentation updates are uncommitted, with no source or test changes.
-- **Tests:** **125 tests pass** at the verified HEAD with:
+- **HEAD:** `190fdba4f51dbd42e0fc75d8828a2bddaf3ff517` — `docs: synchronize project status after orchestrator`
+- **Status:** Stage 4 application, tests, and documentation are uncommitted; no commit was created.
+- **Tests:** **138 tests pass** with the current Stage 4 worktree using:
 
   ```bash
   .venv/bin/python -m unittest discover -s tests -v
   ```
 
-- **Current entry point/UI:** root `app.py` is zero bytes. The orchestrator is callable from Python, but there is no user-facing UI or application startup flow.
-- **Live LLM use:** Gemini is wired through the orchestrator, but tests use mocks/fake clients; there is no live API validation in the test suite.
-- **Documentation:** this synchronization updates the project docs to reflect Stage 3; the implementation and tests remain the source of truth.
+- **Current entry point/UI:** root `app.py` is a Streamlit UI. Launch from the repository root with `.venv/bin/streamlit run app.py`.
+- **Live LLM use:** Gemini explanations are optional and consent-gated; tests use `MockLLMProvider`/fake clients, with no live API validation.
+- **Deterministic operation:** resume/JD analysis and matching run without a Gemini API key. Gemini imports/construction occur only when an explanation is requested.
+- **Documentation:** Stage 4 is documented in the README, architecture, context, stack, development log, evaluation, and this handoff.
 
 ### Known limitations and technical issues
 
@@ -144,13 +158,12 @@ These are completed modules, not a completed end-to-end career-coaching agent.
 
 ## 7. Pending Work
 
-1. **Immediate next task — application integration:** add a minimal user-facing entry point that loads resumes through a trusted application-controlled path, collects job-description/user input, invokes `CareerOrchestrator`, and presents `AgentResponse` without exposing unnecessary candidate state. Decide whether to use the already-listed Streamlit dependency or another interface.
-2. **Career-preparation scope:** define and implement evidence-grounded preparation-roadmap/interview-question behavior; these currently have no dedicated tool, structured model, or tested contract.
-3. **Privacy and persistence:** decide how `AgentState`, candidate PII, original tool arguments, and conversation history are stored and redacted before adding persistence or a UI/API.
-4. **Evidence provenance:** improve per-skill provenance beyond field-level technical-skill pages and containing-entry page references.
-5. **JD skill vocabulary and aliases:** improve the finite recognized vocabulary with focused false-positive/false-negative tests.
-6. **Live provider validation:** validate Gemini behavior and function-call ID compatibility in a controlled environment.
-7. **Evaluation:** create a labeled dataset and measures before claiming extraction or matching accuracy.
+1. **Immediate next task — career-preparation scope:** define and implement evidence-grounded preparation-roadmap/interview-question behavior; these currently have no dedicated tool, structured model, or tested contract.
+2. **Privacy and persistence:** decide how `AgentState`, candidate PII, original tool arguments, and conversation history should be persisted, redacted, and expired.
+3. **Evidence provenance:** improve per-skill provenance beyond field-level technical-skill pages and containing-entry page references.
+4. **JD skill vocabulary and aliases:** improve the finite recognized vocabulary with focused false-positive/false-negative tests.
+5. **Live provider validation:** validate Gemini behavior and function-call ID compatibility in a controlled environment.
+6. **Evaluation:** create a labeled dataset and measures before claiming extraction or matching accuracy.
 
 Items above are pending recommendations/roadmap, not implemented behavior.
 

@@ -2,7 +2,7 @@
 
 ## Objective
 
-Proof-of-Skill is intended to help a candidate understand how resume evidence relates to a job description and support career preparation. The repository now includes deterministic resume/JD parsing and skill coverage, agent state and tools, Gemini history conversion, and a bounded plain-Python conversational orchestrator. It does not yet have a user-facing application.
+Proof-of-Skill helps a candidate understand how resume evidence relates to a job description and supports career preparation. The repository includes deterministic resume/JD parsing and skill coverage, agent state and tools, Gemini history conversion, a bounded plain-Python conversational orchestrator, and a minimal Streamlit application.
 
 ## Implemented scope
 
@@ -11,12 +11,14 @@ Proof-of-Skill is intended to help a candidate understand how resume evidence re
 - **Job description analysis:** extracts title/company, mandatory and preferred skills, responsibilities, qualifications, and original text using heading aliases and a finite technology vocabulary.
 - **Skill matching:** compares mandatory and preferred skills separately, reports missing skills, calculates coverage, and records matching evidence from candidate skill lists, projects, and experience.
 - **Agent orchestration:** `CareerOrchestrator` uses an injected `LLMProvider` and `ToolRegistry`, enforces per-turn tool-call limits, pairs call/observation messages, and returns evidence citations only from the current matching result. Default LLM tools analyze job-description text and run matching; resume parsing is application-controlled.
+- **Application integration:** Streamlit keeps per-session `AgentState`, registry, and upload fingerprint; delegates PDF/JD analysis and matching to existing registry tools; clears stale matches on changed inputs; and offers consent-gated Gemini explanations with no tool execution.
 
 ## Not implemented
 
-- User-facing UI/startup flow, persistence, and authentication
+- Persistent storage and authentication
 - Dedicated structured preparation-roadmap and interview-question features
-- OCR, deployment, and machine-learning/semantic matching
+- OCR and deployment
+- Machine-learning/semantic matching
 - Hiring-probability prediction
 
 ## Limitations

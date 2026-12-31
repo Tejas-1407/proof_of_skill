@@ -9,8 +9,9 @@ Proof-of-Skill is a Python project for structuring resume and job-description da
 - **Job Description Analyser:** extracts title/company, requirements, preferred skills, responsibilities, and qualifications.
 - **Skill Matching Engine:** reports mandatory/preferred coverage, missing skills, and matching evidence.
 - **Agent orchestration:** `CareerOrchestrator` connects session state, validated career tools, and the provider-neutral LLM interface. It bounds tool execution, preserves paired call history, limits resume-data exposure, and provides deterministic fallback responses.
+- **Streamlit application:** accepts a PDF resume and job description, processes them through the existing deterministic tool registry, and presents skill coverage and source-page evidence. Gemini explanations are optional and require explicit consent.
 
-There is not yet a usable UI or application startup flow. Resume parsing remains application-controlled, and the default LLM tool allowlist does not expose local resume paths. Streamlit is a listed dependency only. Gemini adapter tests use mocked clients; no live API integration is exercised. Matching scores are skill-coverage measures, not hiring probabilities. No labeled evaluation dataset exists.
+Resume parsing remains application-controlled, and the default LLM tool allowlist does not expose local resume paths. Deterministic analysis works without Gemini credentials; only selected job requirements and matching evidence excerpts are sent to Gemini after consent. Gemini adapter tests use mocked clients; no live API integration is exercised. Matching scores are skill-coverage measures, not hiring probabilities. No labeled evaluation dataset exists.
 
 ## Quick start on Debian/Linux
 
@@ -27,7 +28,13 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-Run the 125 unit tests:
+Launch the Streamlit application from the repository root:
+
+```bash
+.venv/bin/streamlit run app.py
+```
+
+Run the 138 unit tests:
 
 ```bash
 .venv/bin/python -m unittest discover -s tests -v
@@ -60,7 +67,7 @@ print(profile.model_dump_json(indent=2))
 src/agents/    LLM provider protocol, mock, and Gemini adapter
 src/models/    Candidate, job, matching, agent, and LLM data models
 src/parsers/   PDF parsing and deterministic resume/JD extraction
-src/services/  Deterministic skill matching
+src/services/  Skill matching and Streamlit-free application workflows
 src/tools/     Validated career tool registry
 tests/         unittest suites
 docs/          Technical documentation and handoff

@@ -51,8 +51,15 @@ This log records implemented repository milestones. Roadmap items are listed as 
 - Added regression coverage for rollback, serialization failures, bounded strict-JSON observations, validation-error redaction, call-ID collisions, and offline tool flows.
 - No UI, persistent store, or live Gemini test was added.
 
+## Milestone 4, Stage 4: application integration
+
+- Added a Streamlit UI that collects a resume PDF and job-description text, displays extraction status, deterministic coverage, missing skills, and evidence page references.
+- Added Streamlit-free helpers that route parsing and matching through `ToolRegistry`, stage uploads in temporary PDF files with `finally` cleanup, fingerprint uploads, and invalidate stale results/messages when either input changes or a resume is removed.
+- Added an optional, consent-gated Gemini explanation path through `CareerOrchestrator` with `allowed_tools=[]`; Gemini is constructed only when an explanation is requested. Deterministic processing does not require API credentials.
+- Added offline helper and Streamlit startup tests. No live Gemini API calls.
+
 ## Current verified status
 
-- HEAD: `b9fd9943d43c2102b94c0173048639822fa2ce74`.
-- Full suite: 125 tests passed using `.venv/bin/python -m unittest discover -s tests -v`.
-- OCR, UI/application startup, deployment, persistence, and labeled evaluation are not implemented.
+- HEAD: `190fdba4f51dbd42e0fc75d8828a2bddaf3ff517` (`docs: synchronize project status after orchestrator`); Stage 4 changes are uncommitted.
+- Full suite: **138 tests passed** with `.venv/bin/python -m unittest discover -s tests -v`.
+- OCR, deployment, persistence, authentication, dedicated roadmap/interview features, and labeled evaluation are not implemented.
